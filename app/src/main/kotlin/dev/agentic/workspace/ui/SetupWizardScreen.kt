@@ -382,6 +382,7 @@ fun SetupWizardScreen(
             .windowInsetsPadding(WindowInsets.statusBars)
             .windowInsetsPadding(WindowInsets.navigationBars)
     ) {
+        DecemberHolidayOverlay(modifier = Modifier.fillMaxSize())
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -734,7 +735,7 @@ fun SetupWizardScreen(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Unofficial compatibility container â€¢ Open-Source Notices",
+                    text = "Unofficial compatibility container \u2022 Open-Source Notices",
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = googleSans),
                     color = AgSubtleText
                 )
@@ -806,6 +807,7 @@ private fun OnboardingInstallScreen(
     ) {
         // DMCA-free custom fluid aurora glow concentrated at bottom edge
         CleanRoomAuroraGlow(modifier = Modifier.fillMaxSize())
+        DecemberHolidayOverlay(modifier = Modifier.fillMaxSize())
 
         Column(
             modifier = Modifier
@@ -1121,10 +1123,15 @@ private fun parseBinaryKeyInput(raw: String): Pair<String?, String?> {
 
 @Composable
 private fun AntigravityArchEmblem(modifier: Modifier = Modifier) {
+    val logoRes = if (isDecemberHolidaySeason()) {
+        dev.agentic.workspace.R.mipmap.ic_launcher_holiday_foreground
+    } else {
+        dev.agentic.workspace.R.mipmap.ic_launcher_foreground
+    }
     androidx.compose.foundation.Image(
-        painter = androidx.compose.ui.res.painterResource(id = dev.agentic.workspace.R.mipmap.ic_launcher_foreground),
+        painter = androidx.compose.ui.res.painterResource(id = logoRes),
         contentDescription = "Antigravity Logo",
         contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-        modifier = modifier.scale(1.62f)
+        modifier = modifier.scale(1.45f)
     )
 }

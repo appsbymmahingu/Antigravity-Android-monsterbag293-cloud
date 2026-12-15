@@ -199,8 +199,35 @@ class LocalBackendLifecycleManager(
                 val rootHomeDir = File(rootfsDir, "root").apply { mkdirs() }
                 val rootGeminiLink = File(rootHomeDir, ".gemini")
                 val linkTarget = runCatching { android.system.Os.readlink(rootGeminiLink.absolutePath) }.getOrNull()
-                if (linkTarget != "/tmp/gemini_app" && !rootGeminiLink.exists()) {
-                    android.system.Os.symlink("/tmp/gemini_app", rootGeminiLink.absolutePath)
+                if (linkTarget != "/tmp/gemini_app") {
+                    if (rootGeminiLink.isDirectory && linkTarget == null) {
+                        // Migrate any files created before the symlink existed into /tmp/gemini_app
+                        rootGeminiLink.listFiles()?.forEach { child ->
+                            val dest = File(isolatedGeminiDir, child.name)
+                            if (!dest.exists()) {
+                                runCatching { child.copyRecursively(dest, overwrite = false) }
+                            }
+                        }
+                        runCatching { rootGeminiLink.deleteRecursively() }
+                    }
+                    if (!rootGeminiLink.exists()) {
+                        android.system.Os.symlink("/tmp/gemini_app", rootGeminiLink.absolutePath)
+                    }
+                }
+            }
+            // Ensure plugin config, uploads (attachments), brain, and scratch dirs exist & are writable
+            listOf(
+                "config/plugins",
+                "uploads",
+                "antigravity/brain",
+                "antigravity/scratch",
+                "antigravity/bin"
+            ).forEach { rel ->
+                File(isolatedGeminiDir, rel).apply {
+                    mkdirs()
+                    setReadable(true, false)
+                    setWritable(true, false)
+                    setExecutable(true, false)
                 }
             }
             // Ensure /tmp inside rootfs is fully accessible for child bash/python commands
@@ -306,7 +333,7 @@ class LocalBackendLifecycleManager(
                 val env = mutableMapOf(
                     "HOME" to "/root",
                     "USER" to "root",
-                    "PATH" to "/usr/bin:/bin:/usr/local/bin",
+                    "PATH" to "/tmp/gemini_app/antigravity/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
                     "LD_LIBRARY_PATH" to nativeLibDir,
                     "PROOT_LOADER" to loaderFile.absolutePath,
                     "PROOT_TMP_DIR" to tmpDir.absolutePath,
@@ -841,9 +868,14 @@ exec "@@LS" agentapi "@@@"
         val brainRoot = File(rootfsDir, "tmp/gemini_app/antigravity/brain")
         val wsRegex = Regex("/tmp/gemini_app/(?:workspaces|storage)/([^/\"'\\s\\x00]+)")
         val syncedStamps = mutableMapOf<String, Long>()
+        val resolvedProjects = mutableMapOf<String, String?>()
+        val powerManager = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
         chatSyncJob = scope.launch(Dispatchers.IO) {
             while (true) {
-                kotlinx.coroutines.delay(5000)
+                val underPressure = (powerManager?.isPowerSaveMode == true) ||
+                    (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q &&
+                        (powerManager?.currentThermalStatus ?: 0) >= android.os.PowerManager.THERMAL_STATUS_MODERATE)
+                kotlinx.coroutines.delay(if (underPressure) 25_000L else 10_000L)
                 if (_backendState.value is LocalBackendState.Stopped || _backendState.value is LocalBackendState.Error) {
                     break
                 }
@@ -859,11 +891,8 @@ exec "@@LS" agentapi "@@@"
                         if (syncedStamps[chatId] == stamp) continue
 
                         val meta = summaryMeta[chatId]
-                        val projectName = meta?.projectName ?: run {
-                            val content = dbFile.readBytes().toString(Charsets.ISO_8859_1)
-                            wsRegex.find(content)?.groupValues?.get(1)?.let { raw ->
-                                runCatching { java.net.URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw)
-                            }
+                        val projectName = meta?.projectName ?: resolvedProjects.getOrPut(chatId) {
+                            extractWorkspaceProjectNameFromFile(dbFile, wsRegex)
                         } ?: continue
 
                         val primaryOuter = File(externalRootDir, projectName)
@@ -954,5 +983,37 @@ exec "@@LS" agentapi "@@@"
             }
         }
         return result
+    }
+
+    /**
+     * Streams [file] in 64 KB chunks (with 512-byte overlap) to locate the first workspace path
+     * without loading large .pb/.db files into JVM heap (prevents OutOfMemoryError).
+     */
+    private fun extractWorkspaceProjectNameFromFile(file: File, wsRegex: Regex): String? {
+        if (!file.isFile) return null
+        val chunkSize = 64 * 1024
+        val overlap = 512
+        val maxBytesToScan = 4 * 1024 * 1024L
+        return runCatching {
+            file.inputStream().use { input ->
+                val buffer = ByteArray(chunkSize)
+                var tail = ""
+                var totalScanned = 0L
+                while (totalScanned < maxBytesToScan) {
+                    val read = input.read(buffer)
+                    if (read <= 0) break
+                    totalScanned += read
+                    val window = tail + String(buffer, 0, read, Charsets.ISO_8859_1)
+                    val match = wsRegex.find(window)?.groupValues?.getOrNull(1)
+                    if (match != null) {
+                        return@use runCatching {
+                            java.net.URLDecoder.decode(match, "UTF-8")
+                        }.getOrDefault(match)
+                    }
+                    tail = if (window.length > overlap) window.takeLast(overlap) else window
+                }
+                null
+            }
+        }.getOrNull()
     }
 }

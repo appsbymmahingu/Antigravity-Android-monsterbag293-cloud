@@ -7,7 +7,7 @@
 
 An unofficial native Android port and mobile compatibility runtime for **Google Antigravity**, allowing developers to run Antigravity's autonomous agent environment and workspace directly on Android phones and tablets without requiring a desktop tether.
 
-> **Current Mobile App Release:** `v1.3.0` · **Supported Antigravity Version:** `2.38.0`
+> **Current Mobile App Release:** `v1.4.0` · **Supported Antigravity Version:** `2.40.0`
 
 > [!WARNING]
 > **Unofficial Client Disclaimer & Account Risk:** This project is an unofficial community port and is not affiliated with or supported by Google. Although it runs the official upstream `language_server` binary with standard Google OAuth and only applies local WebView UI/layout shims, running an unofficial client on an unsupported platform carries a potential Terms of Service / account risk. **Use at your own risk**—if you want to protect your primary Google account, sign in with a secondary account or use the online remote mode.
@@ -155,6 +155,12 @@ Antigravity-Port/
 - **Bug Reports**: Encountered a visual glitch or gesture conflict? Open a [Bug Report](https://github.com/monsterbag293-cloud/Antigravity-Android/issues/new?template=bug_report.yml) with your device model and steps to reproduce.
 - **Feature Requests**: Have an idea for mobile UI improvements? Submit a [Feature Request](https://github.com/monsterbag293-cloud/Antigravity-Android/issues/new?template=feature_request.yml&labels=enhancement).
 - **Discussions & Ideas**: Share mobile workflows and suggest ideas in [GitHub Discussions](https://github.com/monsterbag293-cloud/Antigravity-Android/discussions).
+
+---
+
+## Credits & Open Source Acknowledgements
+
+- **Liquid Glass UI & Fluid Buttons (`Liquid Glass Mode`)**: Visual physics, translucent specular surfaces, switches, and fluid spring buttons are inspired by [bilalgursen/liquid-glass](https://github.com/bilalgursen/liquid-glass) (MIT License).
 
 ---
 

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SmartToy
@@ -243,7 +244,7 @@ fun AppNavigationScaffold(
             activeSwitchVersionLabel = label
             updateErrorMessage = null
             updateBannerDismissed = false
-            updateProgressPercent = 5
+            updateProgressPercent = 0
             updateProgressMessage = "Stopping backend & fetching v$label..."
             coroutineScope.launch {
                 try {
@@ -343,12 +344,10 @@ fun AppNavigationScaffold(
     ) {
         var codeSyntaxTheme by androidx.compose.runtime.remember { mutableStateOf(hostPrefs.getString("code_syntax_theme", "Default") ?: "Default") }
         var defaultDeviceThemeEnabled by androidx.compose.runtime.remember {
-            mutableStateOf(
-                hostPrefs.getBoolean(
-                    "default_device_theme_enabled",
-                    android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
-                )
-            )
+            mutableStateOf(hostPrefs.getBoolean("default_device_theme_enabled", false))
+        }
+        var deviceThemePromptShown by androidx.compose.runtime.remember {
+            mutableStateOf(hostPrefs.getBoolean("device_theme_prompt_shown_v140", false))
         }
         var layoutEmulation by androidx.compose.runtime.remember { mutableStateOf(hostPrefs.getString("layout_emulation", "Auto") ?: "Auto") }
         var showWebPreview by androidx.compose.runtime.remember { mutableStateOf(false) }
@@ -464,6 +463,14 @@ fun AppNavigationScaffold(
                 rpcHandler = rpcHandler,
                 codeSyntaxTheme = codeSyntaxTheme,
                 defaultDeviceThemeEnabled = defaultDeviceThemeEnabled,
+                onDefaultDeviceThemeChange = { enabled ->
+                    defaultDeviceThemeEnabled = enabled
+                    deviceThemePromptShown = true
+                    hostPrefs.edit()
+                        .putBoolean("default_device_theme_enabled", enabled)
+                        .putBoolean("device_theme_prompt_shown_v140", true)
+                        .apply()
+                },
                 layoutEmulation = layoutEmulation,
                 reloadSignal = bundleReloadSignal,
                 showWebPreview = showWebPreview,
@@ -495,11 +502,11 @@ fun AppNavigationScaffold(
             )
 
             if (isUpdateRequired || isUpdatingBackend || updateErrorMessage != null) {
-                Surface(
-                    color = Color(0xFF191919),
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, if (updateErrorMessage != null) Color(0xFFDE5555) else Color(0xFF4285F4)),
-                    tonalElevation = 6.dp,
+                dev.agentic.core.designsystem.FluidGlassSurface(
+                    shape = RoundedCornerShape(16.dp),
+                    fallbackColor = Color(0xFF191919),
+                    fallbackBorder = BorderStroke(1.dp, if (updateErrorMessage != null) Color(0xFFDE5555) else Color(0xFF4285F4)),
+                    forceGlass = true,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .windowInsetsPadding(WindowInsets.statusBars)
@@ -555,18 +562,22 @@ fun AppNavigationScaffold(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Button(
+                                dev.agentic.core.designsystem.FluidGlassButton(
                                     onClick = performUpdateToLatest,
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = Color(0xFF4285F4),
-                                        contentColor = Color.White
-                                    ),
-                                    shape = RoundedCornerShape(8.dp),
+                                    material = dev.agentic.core.designsystem.FluidGlassMaterial.Tinted,
+                                    tintColor = Color(0xFF4285F4),
+                                    contentColor = Color.White,
+                                    shape = RoundedCornerShape(999.dp),
+                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Migrate to ${BackendProvisioningManager.TARGET_UPSTREAM_VERSION}")
+                                    Text(
+                                        text = "Migrate to ${BackendProvisioningManager.TARGET_UPSTREAM_VERSION}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
                                 }
                             }
                         }
@@ -604,73 +615,39 @@ fun AppNavigationScaffold(
                 onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
             }
 
-            val showPermsPopup = !showHostSettingsDialog &&
+            // Startup permissions popup removed to reduce first-open popup clutter;
+            // permissions are requested lazily when a feature needs them.
+            val showPermsPopup = false
+
+            val showDeviceThemePrompt = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+                !deviceThemePromptShown &&
+                !defaultDeviceThemeEnabled &&
+                !showHostSettingsDialog &&
                 !isUpdatingBackend &&
                 !(isUpdateRequired && !updateBannerDismissed) &&
-                !permStatus.allGranted &&
-                !permsPromptDismissed
+                !showPostUpdateGitSignInDialog &&
+                requestedGitLoginReason == null
 
-            if (showPermsPopup) {
-                Dialog(onDismissRequest = {
-                    permsPromptDismissed = true
-                    hostPrefs.edit().putBoolean("perms_prompt_dismissed_v130", true).apply()
-                }) {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = Color(0xFF191919),
-                        border = BorderStroke(1.dp, Color(0xFF4285F4).copy(alpha = 0.6f))
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(20.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Text(
-                                text = "Needed Permissions",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color.White
-                            )
-                            Text(
-                                text = "Turn on all needed permissions so Antigravity on Mobile can run smoothly?",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Color(0xFFCCCCCC)
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                OutlinedButton(
-                                    onClick = {
-                                        permsPromptDismissed = true
-                                        hostPrefs.edit().putBoolean("perms_prompt_dismissed_v130", true).apply()
-                                    },
-                                    border = BorderStroke(1.dp, Color(0xFF333333)),
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Text("Close", color = Color(0xFFCCCCCC))
-                                }
-                                Button(
-                                    onClick = {
-                                        val missing = dev.agentic.core.designsystem.AppPermissionsHelper.missingRuntimePermissions(context)
-                                        if (missing.isNotEmpty()) {
-                                            postUpdatePermsLauncher.launch(missing)
-                                        } else if (!permStatus.hasAllFilesAccess) {
-                                            dev.agentic.core.designsystem.AppPermissionsHelper.launchAllFilesAccessSettings(context)
-                                        }
-                                    },
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = Color(0xFF4285F4),
-                                        contentColor = Color.White
-                                    ),
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Text("Turn on permissions")
-                                }
-                            }
-                        }
+            if (showDeviceThemePrompt) {
+                dev.agentic.core.designsystem.AntigravityModalDialog(
+                    title = "Would you like to enable Device Theme?",
+                    message = "This will use your selected material color theme on your device",
+                    icon = Icons.Default.Palette,
+                    primaryButtonText = "Enable",
+                    onPrimaryClick = {
+                        defaultDeviceThemeEnabled = true
+                        deviceThemePromptShown = true
+                        hostPrefs.edit()
+                            .putBoolean("default_device_theme_enabled", true)
+                            .putBoolean("device_theme_prompt_shown_v140", true)
+                            .apply()
+                    },
+                    dismissButtonText = "Not now",
+                    onDismissClick = {
+                        deviceThemePromptShown = true
+                        hostPrefs.edit().putBoolean("device_theme_prompt_shown_v140", true).apply()
                     }
-                }
+                )
             }
 
             val activeGitPromptReason = requestedGitLoginReason
@@ -678,69 +655,40 @@ fun AppNavigationScaffold(
                 !showHostSettingsDialog &&
                 !isUpdatingBackend &&
                 !showPermsPopup &&
+                !showDeviceThemePrompt &&
                 !showPostUpdateGitSignInDialog &&
                 !isGitAccountLinked
             ) {
-                Dialog(onDismissRequest = { requestedGitLoginReason = null }) {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = Color(0xFF191919),
-                        border = BorderStroke(1.dp, Color(0xFF4285F4).copy(alpha = 0.6f))
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(20.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Text(
-                                text = "Git Login Required",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = Color.White
-                            )
-                            Text(
-                                text = "$activeGitPromptReason needs your Git credentials in PRoot so authentication works automatically.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Color(0xFFCCCCCC)
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                OutlinedButton(
-                                    onClick = { requestedGitLoginReason = null },
-                                    border = BorderStroke(1.dp, Color(0xFF333333)),
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Text("Not Now", color = Color(0xFFCCCCCC))
-                                }
-                                Button(
-                                    onClick = {
-                                        requestedGitLoginReason = null
-                                        showPostUpdateGitSignInDialog = true
-                                    },
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = Color(0xFF4285F4),
-                                        contentColor = Color.White
-                                    ),
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Text("Log in to Git")
-                                }
-                            }
-                        }
-                    }
-                }
+                dev.agentic.core.designsystem.AntigravityModalDialog(
+                    title = "Git Login Required",
+                    message = "$activeGitPromptReason needs your Git credentials in PRoot so authentication works automatically.",
+                    icon = Icons.Default.Code,
+                    primaryButtonText = "Sign in",
+                    onPrimaryClick = {
+                        requestedGitLoginReason = null
+                        showPostUpdateGitSignInDialog = true
+                    },
+                    dismissButtonText = "Not now",
+                    onDismissClick = { requestedGitLoginReason = null }
+                )
             }
 
+            var releaseChannel by androidx.compose.runtime.remember {
+                mutableStateOf(hostPrefs.getString("release_channel", "stable") ?: "stable")
+            }
             var availableAppUpdate by androidx.compose.runtime.remember { mutableStateOf<GitHubReleaseUpdate?>(null) }
             var updatePromptDismissed by androidx.compose.runtime.remember { mutableStateOf(false) }
             var isDownloadingAppUpdate by androidx.compose.runtime.remember { mutableStateOf(false) }
             var appUpdateProgress by androidx.compose.runtime.remember { mutableIntStateOf(0) }
             var appUpdateError by androidx.compose.runtime.remember { mutableStateOf<String?>(null) }
 
-            androidx.compose.runtime.LaunchedEffect(Unit) {
-                val found = AppReleaseUpdater.checkForLatestStableRelease(context)
+            // Bundle ready; shortcut pinning uses extracted logo on demand
+
+            androidx.compose.runtime.LaunchedEffect(releaseChannel) {
+                val found = AppReleaseUpdater.checkForUpdate(
+                    context = context,
+                    channel = ReleaseChannel.fromPref(releaseChannel)
+                )
                 if (found != null) {
                     availableAppUpdate = found
                 }
@@ -753,6 +701,7 @@ fun AppNavigationScaffold(
                 !isUpdatingBackend &&
                 !(isUpdateRequired && !updateBannerDismissed) &&
                 !showPermsPopup &&
+                !showDeviceThemePrompt &&
                 !showPostUpdateGitSignInDialog &&
                 activeGitPromptReason == null
             ) {
@@ -762,6 +711,11 @@ fun AppNavigationScaffold(
                     downloadProgress = appUpdateProgress,
                     errorMessage = appUpdateError,
                     onUpdateLater = {
+                        updatePromptDismissed = true
+                        appUpdateError = null
+                    },
+                    onSkipBuild = {
+                        AppReleaseUpdater.skipBuild(context, pendingAppUpdate.buildId)
                         updatePromptDismissed = true
                         appUpdateError = null
                     },
@@ -1089,21 +1043,59 @@ fun AppNavigationScaffold(
                                     performDowngradeToLegacy()
                                 }
                             } else null,
-                            onPreviewAppUpdateDialog = {
+                            releaseChannel = releaseChannel,
+                            onReleaseChannelChange = { ch ->
+                                releaseChannel = ch
+                                hostPrefs.edit().putString("release_channel", ch).apply()
+                            },
+                            onCheckForUpdatesClick = {
                                 showHostSettingsDialog = false
                                 updatePromptDismissed = false
                                 appUpdateError = null
                                 coroutineScope.launch {
-                                    val found = AppReleaseUpdater.checkForLatestStableRelease(
+                                    val found = AppReleaseUpdater.checkForUpdate(
                                         context = context,
-                                        overrideCurrentVersion = "1.2.0"
+                                        channel = ReleaseChannel.fromPref(releaseChannel),
+                                        ignoreSkipped = true
                                     )
                                     if (found != null) {
                                         availableAppUpdate = found
                                     } else {
                                         android.widget.Toast.makeText(
                                             context,
-                                            "No published GitHub latest release with an APK found.",
+                                            "You're on the latest ${ReleaseChannel.fromPref(releaseChannel).label} build.",
+                                            android.widget.Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                }
+                            },
+                            onPinLogoWidgetClick = {
+                                val requested = dev.agentic.workspace.widget.AntigravityShortcutHelper.requestPinRealLogoShortcut(context)
+                                if (!requested) {
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        "Your launcher does not support pinning shortcuts automatically.",
+                                        android.widget.Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                            },
+                            onPreviewAppUpdateDialog = {
+                                showHostSettingsDialog = false
+                                updatePromptDismissed = false
+                                appUpdateError = null
+                                coroutineScope.launch {
+                                    val found = AppReleaseUpdater.checkForUpdate(
+                                        context = context,
+                                        channel = ReleaseChannel.fromPref(releaseChannel),
+                                        overrideCurrentVersion = "1.2.0",
+                                        ignoreSkipped = true
+                                    )
+                                    if (found != null) {
+                                        availableAppUpdate = found
+                                    } else {
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            "No published GitHub ${ReleaseChannel.fromPref(releaseChannel).label} release with an APK found.",
                                             android.widget.Toast.LENGTH_SHORT
                                         ).show()
                                     }
@@ -1170,10 +1162,14 @@ fun AppNavigationScaffold(
                     Spacer(modifier = Modifier.width(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (hostState.hasValidBundle) {
-                            Button(
+                            dev.agentic.core.designsystem.FluidGlassButton(
                                 onClick = {
                                     modeManager.switchToMode(FrontendUiMode.IMPORTED_JETSKI_WEB)
-                                }
+                                },
+                                material = dev.agentic.core.designsystem.FluidGlassMaterial.Tinted,
+                                tintColor = MaterialTheme.colorScheme.primary,
+                                contentColor = Color.White,
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                             ) {
                                 Icon(Icons.AutoMirrored.Filled.Launch, contentDescription = null)
                                 Spacer(modifier = Modifier.width(4.dp))
@@ -1393,6 +1389,7 @@ fun SettingThingsUpLoadingScreen(
             .fillMaxSize()
             .background(Color(0xFF000000))
     ) {
+        DecemberHolidayOverlay(modifier = Modifier.fillMaxSize())
         val googleSans = rememberGoogleSansFamilies()
 
         val percent = when (state) {
@@ -1417,7 +1414,7 @@ fun SettingThingsUpLoadingScreen(
         val stageMessage = when (state) {
             is LocalBackendLifecycleManager.LocalBackendState.Provisioning -> {
                 val msg = state.message.takeIf { it.isNotBlank() } ?: "Preparing workspace..."
-                if (state.stage.isNotBlank()) "$msg â€¢ ${state.stage}" else msg
+                if (state.stage.isNotBlank()) "$msg \u2022 ${state.stage}" else msg
             }
             is LocalBackendLifecycleManager.LocalBackendState.Starting -> "Starting engine..."
             else -> "Finalizing..."
@@ -1430,13 +1427,18 @@ fun SettingThingsUpLoadingScreen(
                 .align(Alignment.Center)
                 .padding(horizontal = 32.dp)
         ) {
+            val loadingLogoRes = if (isDecemberHolidaySeason()) {
+                dev.agentic.workspace.R.mipmap.ic_launcher_holiday_foreground
+            } else {
+                dev.agentic.workspace.R.mipmap.ic_launcher_foreground
+            }
             androidx.compose.foundation.Image(
-                painter = androidx.compose.ui.res.painterResource(id = dev.agentic.workspace.R.mipmap.ic_launcher_foreground),
+                painter = androidx.compose.ui.res.painterResource(id = loadingLogoRes),
                 contentDescription = "Antigravity Logo",
                 contentScale = androidx.compose.ui.layout.ContentScale.Fit,
                 modifier = Modifier
                     .size(64.dp)
-                    .scale(1.62f)
+                    .scale(1.45f)
             )
             Spacer(modifier = Modifier.height(10.dp))
             Text(
@@ -1467,7 +1469,7 @@ fun SettingThingsUpLoadingScreen(
             )
             Spacer(modifier = Modifier.height(12.dp))
             Text(
-                text = "$percent% â€¢ Estimated wait: ~$estimatedWaitSec sec",
+                text = "$percent% \u2022 Estimated wait: ~$estimatedWaitSec sec",
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontFamily = googleSans.medium
                 ),
@@ -1579,13 +1581,11 @@ private fun BiometricLockOverlay(
                 textAlign = TextAlign.Center
             )
             Spacer(modifier = Modifier.height(20.dp))
-            androidx.compose.material3.Button(
+            dev.agentic.core.designsystem.FluidGlassButton(
                 onClick = triggerPrompt,
-                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF4285F4),
-                    contentColor = Color.White
-                ),
-                shape = RoundedCornerShape(10.dp)
+                material = dev.agentic.core.designsystem.FluidGlassMaterial.Tinted,
+                tintColor = Color(0xFF4285F4),
+                contentColor = Color.White
             ) {
                 Text("Unlock")
             }

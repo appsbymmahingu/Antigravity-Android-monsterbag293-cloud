@@ -35,8 +35,12 @@ class BackendProvisioningManager(private val context: Context) {
     companion object {
         private const val TAG = "BackendProvisioning"
 
-        const val TARGET_UPSTREAM_VERSION = "2.38.0"
-        const val TARGET_UPSTREAM_SLUG = "2.38.0-4725664708952064"
+        const val TARGET_UPSTREAM_VERSION = "2.40.0"
+        const val TARGET_UPSTREAM_SLUG = "2.40.0-5902526466359296"
+        const val LEGACY_239_VERSION = "2.39.0"
+        const val LEGACY_239_BACKEND_SIZE = 230577128L
+        const val LEGACY_238_VERSION = "2.38.0"
+        const val LEGACY_238_BACKEND_SIZE = 227562472L
         const val LEGACY_236_VERSION = "2.36.0"
         const val LEGACY_236_BACKEND_SIZE = 222450352L
         const val LEGACY_2321_VERSION = "2.32.1"
@@ -47,7 +51,7 @@ class BackendProvisioningManager(private val context: Context) {
             "https://storage.googleapis.com/antigravity-public/antigravity-hub/$TARGET_UPSTREAM_SLUG/unsigned/language_server-linux-arm64"
         const val EXPECTED_BACKEND_SHA256 =
             "b27bd4247ae39abcca937ed03813778fd11663bd6c13de34a3432825ec79efdc"
-        const val EXPECTED_BACKEND_SIZE = 227562472L
+        const val EXPECTED_BACKEND_SIZE = 235492352L
         const val MIN_BACKEND_SIZE_BYTES = 50L * 1024L * 1024L
 
         fun isVersionAtLeast(current: String?, required: String = TARGET_UPSTREAM_VERSION): Boolean {
@@ -68,8 +72,8 @@ class BackendProvisioningManager(private val context: Context) {
         }
 
         const val BUFFER_SIZE = 64 * 1024
-        const val CONNECT_TIMEOUT_MS = 15000
-        const val READ_TIMEOUT_MS = 30000
+        const val CONNECT_TIMEOUT_MS = 25000
+        const val READ_TIMEOUT_MS = 90000
 
         const val PYTHON_STANDALONE_URL =
             "https://github.com/astral-sh/python-build-standalone/releases/download/20261110/cpython-3.12.16%2B20261110-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz"
@@ -131,12 +135,14 @@ class BackendProvisioningManager(private val context: Context) {
         val (_, bundle) = JetskiBundleLoader().validateAndOpen(file, verifyMainJsContent = false)
         val zipLen = bundle?.metadata?.zipLength ?: return null
         val detected = when (zipLen) {
-            JetskiBundleLoader.KNOWN_238_ARM64_ZIP_LENGTH -> TARGET_UPSTREAM_VERSION
+            JetskiBundleLoader.KNOWN_238_ARM64_ZIP_LENGTH -> LEGACY_238_VERSION
             JetskiBundleLoader.KNOWN_236_ARM64_ZIP_LENGTH -> LEGACY_236_VERSION
             JetskiBundleLoader.KNOWN_235_ARM64_ZIP_LENGTH -> "2.35.2"
             JetskiBundleLoader.KNOWN_ARM64_ZIP_LENGTH -> "2.32.1"
             else -> when (file.length()) {
                 EXPECTED_BACKEND_SIZE -> TARGET_UPSTREAM_VERSION
+                LEGACY_239_BACKEND_SIZE -> LEGACY_239_VERSION
+                LEGACY_238_BACKEND_SIZE -> LEGACY_238_VERSION
                 LEGACY_236_BACKEND_SIZE -> LEGACY_236_VERSION
                 else -> null
             }
@@ -275,6 +281,8 @@ class BackendProvisioningManager(private val context: Context) {
         onProgress: ((ProvisioningStatus.Progress) -> Unit)? = null
     ): Result<File> = withContext(Dispatchers.IO) {
         try {
+            val rootfsAlreadyReady = File(rootfsDir, "usr/bin/uname").exists()
+
             // 1. Ensure rootfs is extracted
             ensureRootfsExtracted { prog -> onProgress?.invoke(prog) }
 
@@ -285,16 +293,20 @@ class BackendProvisioningManager(private val context: Context) {
             ensureDnsAndHostsConfiguration()
 
             // 1.3 Ensure Python 3, Node.js, and Git ARM64 runtimes are provisioned inside rootfs.
-            // Fast path: on existing installs (auto-start), never block startup for up to 120s on apt-get or
-            // runtime downloads; LocalBackendLifecycleManager provisions missing tools asynchronously in background.
+            // Fast path: on existing installs (or version migrations), never block the binary update on apt-get.
             ensureCurlShim()
-            val shouldProvisionToolchainsSync = forceRedownload || !isProvisioned()
+            val shouldProvisionToolchainsSync = !isProvisioned() && !rootfsAlreadyReady
             if (shouldProvisionToolchainsSync) {
                 ensurePythonProvisioned(onProgress)
                 ensureNodeProvisioned(onProgress)
                 ensureGitProvisioned(onProgress)
             }
 
+            if (forceRedownload) {
+                cachedBinaryFingerprint = null
+                cachedBinaryValid = false
+                cachedDetectedVersion = null
+            }
             // 2. Check if destination binary is already valid (auto-start does not force-upgrade without user consent)
             if (!forceRedownload && downloadUrlOverride.isNullOrBlank() &&
                 isValidArm64LanguageServer(backendBinary)
@@ -328,19 +340,21 @@ class BackendProvisioningManager(private val context: Context) {
             }
 
             // 4. Resolve latest official release or use custom URL
+            val downloadBasePct = if (rootfsAlreadyReady) 1 else 45
+            val downloadSpanPct = 95 - downloadBasePct
             var resolvedVersionHint: String? = extractVersionFromUrl(downloadUrlOverride)
             val resolvedUrl = if (!downloadUrlOverride.isNullOrBlank()) {
                 downloadUrlOverride.trim()
             } else {
                 onProgress?.invoke(
-                    ProvisioningStatus.Progress("Resolving", 44, "Checking latest Antigravity release from Google...")
+                    ProvisioningStatus.Progress("Resolving", downloadBasePct, "Checking latest Antigravity release from Google...")
                 )
                 val latest = resolveLatestRelease()
                 resolvedVersionHint = latest.version
                 onProgress?.invoke(
                     ProvisioningStatus.Progress(
                         "Downloading",
-                        45,
+                        downloadBasePct,
                         "Downloading official runtime v${latest.version}..."
                     )
                 )
@@ -348,7 +362,7 @@ class BackendProvisioningManager(private val context: Context) {
             }
 
             downloadBackendBinary(resolvedUrl, expectedSha256) { pct ->
-                val mappedPct = 45 + (pct * 50 / 100)
+                val mappedPct = downloadBasePct + (pct * downloadSpanPct / 100)
                 onProgress?.invoke(
                     ProvisioningStatus.Progress("Downloading", mappedPct, "Downloading backend runtime: $pct%")
                 )
@@ -373,6 +387,7 @@ class BackendProvisioningManager(private val context: Context) {
                 ?: detectVersionFromBinary(backendBinary)
                 ?: TARGET_UPSTREAM_VERSION
             saveInstalledBackendVersion(finalVersion)
+            cachedDetectedVersion = finalVersion
             Log.i(TAG, "Backend binary v$finalVersion successfully provisioned and verified at ${backendBinary.absolutePath}")
             onProgress?.invoke(ProvisioningStatus.Progress("Ready", 100, "Backend v$finalVersion ready."))
             Result.success(backendBinary)
@@ -696,51 +711,95 @@ class BackendProvisioningManager(private val context: Context) {
     ) {
         backendBinary.parentFile?.mkdirs()
         val tempFile = File(backendBinary.parentFile, "language_server.download")
-        if (tempFile.exists()) tempFile.delete()
+        val urlMetaFile = File(backendBinary.parentFile, "language_server.download.url")
+        val previousUrl = runCatching { if (urlMetaFile.exists()) urlMetaFile.readText().trim() else null }.getOrNull()
+        if (previousUrl != downloadUrl) {
+            if (tempFile.exists()) tempFile.delete()
+            urlMetaFile.writeText(downloadUrl)
+        }
 
         Log.i(TAG, "Downloading backend binary from $downloadUrl")
-        val url = URL(downloadUrl)
-        val conn = (url.openConnection() as HttpURLConnection).apply {
-            connectTimeout = CONNECT_TIMEOUT_MS
-            readTimeout = READ_TIMEOUT_MS
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "AntigravityAndroidPort/3.7")
-        }
+        val maxAttempts = 6
+        var lastError: Exception? = null
+        var completed = false
 
-        val code = conn.responseCode
-        if (code != 200) {
-            throw IOException("Download failed with HTTP response $code: ${conn.responseMessage}")
-        }
-
-        val totalLength = conn.contentLengthLong
-        val digest = MessageDigest.getInstance("SHA-256")
-        var downloadedBytes = 0L
-
-        conn.inputStream.use { inStream ->
-            FileOutputStream(tempFile).use { outStream ->
-                val buffer = ByteArray(BUFFER_SIZE)
-                var bytesRead: Int
-                while (inStream.read(buffer).also { bytesRead = it } != -1) {
-                    outStream.write(buffer, 0, bytesRead)
-                    digest.update(buffer, 0, bytesRead)
-                    downloadedBytes += bytesRead
-
-                    if (totalLength > 0) {
-                        val pct = ((downloadedBytes * 100) / totalLength).toInt()
-                        onProgress(pct)
+        for (attempt in 1..maxAttempts) {
+            var conn: HttpURLConnection? = null
+            try {
+                val existingBytes = if (tempFile.exists()) tempFile.length() else 0L
+                conn = (URL(downloadUrl).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = CONNECT_TIMEOUT_MS
+                    readTimeout = READ_TIMEOUT_MS
+                    instanceFollowRedirects = true
+                    setRequestProperty("User-Agent", "AntigravityAndroidPort/1.4.0")
+                    if (existingBytes > 0L) {
+                        setRequestProperty("Range", "bytes=$existingBytes-")
                     }
                 }
+
+                val code = conn.responseCode
+                if (code == 416 && existingBytes > 0L) {
+                    completed = true
+                    break
+                }
+                if (code !in listOf(200, 206)) {
+                    throw IOException("Download failed with HTTP response $code: ${conn.responseMessage}")
+                }
+
+                val appendMode = (code == 206 && existingBytes > 0L)
+                if (!appendMode && tempFile.exists()) {
+                    tempFile.delete()
+                }
+                val startOffset = if (appendMode) existingBytes else 0L
+                val remainingLength = conn.contentLengthLong
+                val totalLength = if (remainingLength > 0L) startOffset + remainingLength else -1L
+                var downloadedBytes = startOffset
+
+                if (totalLength > 0L && startOffset > 0L) {
+                    onProgress(((downloadedBytes * 100) / totalLength).toInt().coerceIn(0, 99))
+                }
+
+                conn.inputStream.use { inStream ->
+                    FileOutputStream(tempFile, appendMode).use { outStream ->
+                        val buffer = ByteArray(BUFFER_SIZE)
+                        var bytesRead: Int
+                        while (inStream.read(buffer).also { bytesRead = it } != -1) {
+                            outStream.write(buffer, 0, bytesRead)
+                            downloadedBytes += bytesRead
+                            if (totalLength > 0L) {
+                                val pct = ((downloadedBytes * 100) / totalLength).toInt().coerceIn(0, 100)
+                                onProgress(pct)
+                            }
+                        }
+                    }
+                }
+                completed = true
+                break
+            } catch (e: Exception) {
+                lastError = e
+                Log.w(TAG, "Download attempt $attempt/$maxAttempts interrupted at ${tempFile.length()} bytes: ${e.message}")
+                if (attempt < maxAttempts) {
+                    try { Thread.sleep(1500L * attempt) } catch (_: InterruptedException) { break }
+                }
+            } finally {
+                conn?.disconnect()
             }
         }
 
-        val actualSha = digest.digest().joinToString("") { "%02x".format(it) }
+        if (!completed) {
+            throw IOException("Download failed after $maxAttempts attempts: ${lastError?.message}", lastError)
+        }
+
+        val actualSha = calculateFileSha256(tempFile)
         if (!expectedSha256.isNullOrBlank() && !actualSha.equals(expectedSha256.trim(), ignoreCase = true)) {
             tempFile.delete()
+            urlMetaFile.delete()
             throw SecurityException(
                 "Downloaded binary hash mismatch. Expected $expectedSha256, got $actualSha"
             )
         }
 
+        urlMetaFile.delete()
         if (backendBinary.exists()) backendBinary.delete()
         if (!tempFile.renameTo(backendBinary)) {
             tempFile.copyTo(backendBinary, overwrite = true)
@@ -1280,7 +1339,7 @@ except Exception as e:
                 append("- **Do Not Attempt Sandboxed Mode First**: Never run `run_command` with `BypassSandbox: false` (or omit `BypassSandbox`) for any command or plugin CLI, as every sandboxed invocation aborts with `fork/exec /usr/bin/language_server: operation not permitted`.\n")
                 append("- **Environment**: Single unprivileged user space. Python (`/usr/bin/python3`), Node.js (`/usr/bin/node`), and standard coreutils are directly accessible in `/bin`/`/usr/bin`.\n\n")
                 append("## Command Execution\n")
-                append("- Use `run_command` with `BypassSandbox: true` and `PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`. Shell: $bashStatus.\n")
+                append("- Use `run_command` with `BypassSandbox: true` and `PATH=/tmp/gemini_app/antigravity/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`. Shell: $bashStatus.\n")
                 append("- **Do NOT use Linux sandboxing, `unshare`, Docker, `systemd`, or `sudo`** — Android PRoot blocks namespace creation (`EPERM`).\n")
                 append("- Python: $pythonStatus\n")
                 append("- Node.js: $nodeStatus\n")

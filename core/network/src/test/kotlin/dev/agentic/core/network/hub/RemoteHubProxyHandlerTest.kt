@@ -410,4 +410,58 @@ class RemoteHubProxyHandlerTest {
         assertFalse("Must not include removed Gemini 4 Argon group", jsonPayload.contains("Gemini 4 Argon"))
         assertTrue("Must ensure description is populated when resetTime is present", jsonPayload.contains("Quota window reset"))
     }
+
+    @Test
+    fun `CreateTerminal and ListTerminals preserve symlink workspaceUri over resolved storage path`() = runBlocking {
+        val server = mockServer!!
+        val requestedWorkspaceUri = "file:///tmp/gemini_app/workspaces/Fun"
+        val resolvedStorageUri = "file:///tmp/gemini_app/storage/Fun/main"
+        val terminalId = "term-symlink-123"
+
+        server.handler = { path, _, _, socket ->
+            val responseJson = when {
+                path.endsWith("/GetUserStatus") ->
+                    """{"userStatus":{"name":"Test"}}"""
+                path.endsWith("/CreateTerminal") ->
+                    """{"terminal":{"terminalId":"$terminalId","title":"bash","cwd":"/tmp/gemini_app/storage/Fun/main","workspaceUri":"$resolvedStorageUri"}}"""
+                path.endsWith("/ListTerminals") ->
+                    """{"terminals":[{"terminalId":"$terminalId","title":"bash","cwd":"/tmp/gemini_app/storage/Fun/main","workspaceUri":"$resolvedStorageUri"}]}"""
+                else -> "{}"
+            }
+            val frames = GrpcWebFrameCodec.encodeUnaryResponse(responseJson)
+            val out = socket.getOutputStream()
+            out.write("HTTP/1.1 200 OK\r\nContent-Type: ${GrpcWebFrameCodec.CONTENT_TYPE_GRPC_WEB_JSON}\r\nContent-Length: ${frames.size}\r\nConnection: close\r\n\r\n".toByteArray(Charsets.UTF_8))
+            out.flush()
+            out.write(frames)
+            out.flush()
+        }
+
+        val connectionManager = RemoteHubConnectionManager()
+        val config = DesktopHubConfig(host = "127.0.0.1", port = mockPort, csrfToken = expectedCsrfToken, useTls = false)
+        connectionManager.connect(config)
+
+        val relay = RemoteHubProxyHandler(connectionManager)
+        val createResp = relay.relayRequest(
+            GrpcWebHttpRequest(
+                path = "/exa.language_server_pb.LanguageServerService/CreateTerminal",
+                method = "POST",
+                body = GrpcWebFrameCodec.encodeDataFrame("""{"workspaceUri":"$requestedWorkspaceUri","conversationId":"conv-1"}""")
+            )
+        )
+        assertEquals(200, createResp.statusCode)
+        val createJson = GrpcWebFrameCodec.decodeFrames(createResp.body).first { !it.isTrailer }.utf8Text
+        assertTrue("CreateTerminal must preserve requested symlink workspaceUri", createJson.contains(""""workspaceUri":"$requestedWorkspaceUri""""))
+        assertTrue("CreateTerminal must preserve real cwd", createJson.contains(""""cwd":"/tmp/gemini_app/storage/Fun/main""""))
+
+        val listResp = relay.relayRequest(
+            GrpcWebHttpRequest(
+                path = "/exa.language_server_pb.LanguageServerService/ListTerminals",
+                method = "POST",
+                body = GrpcWebFrameCodec.encodeDataFrame("""{"conversationId":"conv-1"}""")
+            )
+        )
+        assertEquals(200, listResp.statusCode)
+        val listJson = GrpcWebFrameCodec.decodeFrames(listResp.body).first { !it.isTrailer }.utf8Text
+        assertTrue("ListTerminals must preserve cached symlink workspaceUri", listJson.contains(""""workspaceUri":"$requestedWorkspaceUri""""))
+    }
 }

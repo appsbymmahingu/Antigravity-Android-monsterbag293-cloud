@@ -78,6 +78,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         activeActivityRef = java.lang.ref.WeakReference(this)
+        syncSeasonalLauncherIcon()
         dev.agentic.core.designsystem.HapticEngine.init(applicationContext)
         enableEdgeToEdge()
         // Keep system navigation bar transparent so Antigravity renders seamlessly behind the gesture pill
@@ -429,6 +430,31 @@ class MainActivity : ComponentActivity() {
                 "Sync 1 already loaded ${firstSummary.genuineConversationsCount} conversations and " +
                     "${firstSummary.genuineProjectsCount} projects; skipping Sync 2"
             )
+        }
+    }
+
+    private fun syncSeasonalLauncherIcon() {
+        runCatching {
+            val pm = packageManager
+            val isDec = java.util.Calendar.getInstance().get(java.util.Calendar.MONTH) == java.util.Calendar.DECEMBER
+            val stdComp = android.content.ComponentName(packageName, "$packageName.MainActivityStandard")
+            val holComp = android.content.ComponentName(packageName, "$packageName.MainActivityHoliday")
+            val desiredStd = if (isDec) {
+                android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+            } else {
+                android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            }
+            val desiredHol = if (isDec) {
+                android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            } else {
+                android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+            }
+            if (pm.getComponentEnabledSetting(holComp) != desiredHol) {
+                pm.setComponentEnabledSetting(holComp, desiredHol, android.content.pm.PackageManager.DONT_KILL_APP)
+            }
+            if (pm.getComponentEnabledSetting(stdComp) != desiredStd) {
+                pm.setComponentEnabledSetting(stdComp, desiredStd, android.content.pm.PackageManager.DONT_KILL_APP)
+            }
         }
     }
 

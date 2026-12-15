@@ -8,7 +8,9 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,6 +27,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Shape
+import dev.agentic.core.designsystem.FluidGlassButton
+import dev.agentic.core.designsystem.FluidGlassMaterial
+import dev.agentic.core.designsystem.FluidGlassSurface
+import dev.agentic.core.designsystem.FluidGlassSwitch
+import dev.agentic.core.designsystem.LocalLiquidGlassEnabled
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Launch
 import androidx.compose.material.icons.filled.AccountCircle
@@ -137,7 +146,7 @@ fun SettingsScreen(
     onTestShareSheet: (() -> Unit)? = null,
     onToggleKeepAliveService: (() -> Unit)? = null,
     installedBackendVersion: String? = null,
-    targetUpstreamVersion: String = "2.38.0",
+    targetUpstreamVersion: String = "2.40.0",
     isUpdateRequired: Boolean = false,
     isUpdatingBackend: Boolean = false,
     updateProgressPercent: Int = 0,
@@ -147,7 +156,11 @@ fun SettingsScreen(
     emulateLegacyVersion: Boolean = false,
     onEmulateLegacyVersionChange: ((Boolean) -> Unit)? = null,
     onDowngradeToLegacyClick: (() -> Unit)? = null,
+    releaseChannel: String = "stable",
+    onReleaseChannelChange: ((String) -> Unit)? = null,
+    onCheckForUpdatesClick: (() -> Unit)? = null,
     onPreviewAppUpdateDialog: (() -> Unit)? = null,
+    onPinLogoWidgetClick: (() -> Unit)? = null,
     initialHubHost: String = "10.0.2.2",
     initialHubPort: String = "57734",
     initialHubUseTls: Boolean = false,
@@ -273,14 +286,15 @@ fun SettingsScreen(
                     }
 
                     if (onClose != null) {
-                        Surface(
+                        FluidGlassSurface(
                             shape = CircleShape,
-                            color = AgSecondary,
+                            fallbackColor = AgSecondary,
+                            fallbackBorder = BorderStroke(1.dp, AgCardBorder),
                             modifier = Modifier
                                 .size(34.dp)
                                 .clickable { onClose() }
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
                                     contentDescription = "Close",
@@ -303,11 +317,11 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 // Card 1: On-Device Runtime & Account
-                Surface(
+                FluidGlassSurface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp),
-                    color = AgCard,
-                    border = BorderStroke(1.dp, AgCardBorder)
+                    fallbackColor = AgCard,
+                    fallbackBorder = BorderStroke(1.dp, AgCardBorder)
                 ) {
                     Column(
                         modifier = Modifier.padding(18.dp),
@@ -406,13 +420,8 @@ fun SettingsScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     if (status == null || status.userName.isNullOrBlank()) {
-                                        Button(
+                                        SettingsPrimaryButton(
                                             onClick = { onSignInGoogle?.invoke() },
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = AgAccentBlue,
-                                                contentColor = Color.White
-                                            ),
-                                            shape = RoundedCornerShape(10.dp),
                                             modifier = Modifier.weight(1f)
                                         ) {
                                             Icon(Icons.Default.AccountCircle, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -421,11 +430,8 @@ fun SettingsScreen(
                                         }
                                     }
 
-                                    OutlinedButton(
+                                    SettingsSecondaryButton(
                                         onClick = { onRestartLocalBackend?.invoke() },
-                                        border = BorderStroke(1.dp, AgCardBorder),
-                                        shape = RoundedCornerShape(10.dp),
-                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = AgForeground),
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -468,10 +474,8 @@ fun SettingsScreen(
                                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = googleSans),
                                     color = AgError
                                 )
-                                Button(
+                                SettingsPrimaryButton(
                                     onClick = { onStartLocalBackend?.invoke() },
-                                    colors = ButtonDefaults.buttonColors(containerColor = AgAccentBlue, contentColor = Color.White),
-                                    shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -486,10 +490,8 @@ fun SettingsScreen(
                                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = googleSans),
                                     color = AgMutedText
                                 )
-                                Button(
+                                SettingsPrimaryButton(
                                     onClick = { onStartLocalBackend?.invoke() },
-                                    colors = ButtonDefaults.buttonColors(containerColor = AgAccentBlue, contentColor = Color.White),
-                                    shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -531,10 +533,8 @@ fun SettingsScreen(
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             } else if (isUpdateRequired) {
-                                Button(
+                                SettingsPrimaryButton(
                                     onClick = { onUpdateBackendClick.invoke() },
-                                    colors = ButtonDefaults.buttonColors(containerColor = AgAccentBlue, contentColor = Color.White),
-                                    shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -542,11 +542,8 @@ fun SettingsScreen(
                                     Text("Update to v$targetUpstreamVersion", fontFamily = googleSans)
                                 }
                             } else {
-                                OutlinedButton(
+                                SettingsSecondaryButton(
                                     onClick = { onUpdateBackendClick.invoke() },
-                                    border = BorderStroke(1.dp, AgCardBorder),
-                                    shape = RoundedCornerShape(10.dp),
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = AgForeground),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -564,10 +561,8 @@ fun SettingsScreen(
                         }
 
                         if (!latestAuthUrl.isNullOrBlank()) {
-                            Button(
+                            SettingsPrimaryButton(
                                 onClick = { onOpenAuthUrl?.invoke(latestAuthUrl) },
-                                colors = ButtonDefaults.buttonColors(containerColor = AgAccentBlue, contentColor = Color.White),
-                                shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Icon(Icons.AutoMirrored.Filled.Launch, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -598,15 +593,10 @@ fun SettingsScreen(
                                         color = AgMutedText
                                     )
                                 }
-                                Switch(
+                                FluidGlassSwitch(
                                     checked = qemuCompatEnabled,
                                     onCheckedChange = { onQemuCompatChange.invoke(it) },
-                                    colors = SwitchDefaults.colors(
-                                        checkedThumbColor = Color.White,
-                                        checkedTrackColor = AgAccentBlue,
-                                        uncheckedThumbColor = AgMutedText,
-                                        uncheckedTrackColor = AgSecondary
-                                    )
+                                    accentColor = AgAccentBlue
                                 )
                             }
                         }
@@ -633,15 +623,10 @@ fun SettingsScreen(
                                         color = AgMutedText
                                     )
                                 }
-                                Switch(
+                                FluidGlassSwitch(
                                     checked = biometricLockEnabled,
                                     onCheckedChange = { onBiometricLockChange.invoke(it) },
-                                    colors = SwitchDefaults.colors(
-                                        checkedThumbColor = Color.White,
-                                        checkedTrackColor = AgAccentBlue,
-                                        uncheckedThumbColor = AgMutedText,
-                                        uncheckedTrackColor = AgSecondary
-                                    )
+                                    accentColor = AgAccentBlue
                                 )
                             }
                         }
@@ -650,24 +635,23 @@ fun SettingsScreen(
 
                 // Card 2 (Backend Mode) removed per user request
 
-                if (onDefaultDeviceThemeChange != null) {
-                    val supportsDynamicColor = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
-                    Surface(
+                if (onPinLogoWidgetClick != null) {
+                    FluidGlassSurface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp),
-                        color = AgCard,
-                        border = BorderStroke(1.dp, AgCardBorder)
+                        fallbackColor = AgCard,
+                        fallbackBorder = BorderStroke(1.dp, AgCardBorder)
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(18.dp),
+                                .padding(horizontal = 18.dp, vertical = 14.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                                 Text(
-                                    text = "Default Device Theme",
+                                    text = "Home Screen Shortcut (Real Logo)",
                                     style = MaterialTheme.typography.titleSmall.copy(
                                         fontFamily = googleSans,
                                         fontWeight = FontWeight.SemiBold
@@ -675,36 +659,32 @@ fun SettingsScreen(
                                     color = Color.White
                                 )
                                 Text(
-                                    text = if (supportsDynamicColor) {
-                                        "Use your device's Material 3 light or dark color palette."
-                                    } else {
-                                        "Requires Android 12+ for Material 3 dynamic colors."
-                                    },
+                                    text = "Pin a home screen shortcut using the extracted Antigravity logo once downloaded.",
                                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = googleSans),
                                     color = AgMutedText
                                 )
                             }
-                            Switch(
-                                checked = supportsDynamicColor && defaultDeviceThemeEnabled,
-                                onCheckedChange = { if (supportsDynamicColor) onDefaultDeviceThemeChange.invoke(it) },
-                                enabled = supportsDynamicColor,
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = Color.White,
-                                    checkedTrackColor = AgAccentBlue,
-                                    uncheckedThumbColor = AgMutedText,
-                                    uncheckedTrackColor = AgSecondary
+                            SettingsSecondaryButton(
+                                onClick = { onPinLogoWidgetClick.invoke() },
+                                shape = RoundedCornerShape(50)
+                            ) {
+                                Text(
+                                    text = "Add Shortcut",
+                                    fontFamily = googleSans,
+                                    color = AgForeground,
+                                    fontSize = 12.sp
                                 )
-                            )
+                            }
                         }
                     }
                 }
 
                 if (onCodeSyntaxThemeChange != null) {
-                    Surface(
+                    FluidGlassSurface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp),
-                        color = AgCard,
-                        border = BorderStroke(1.dp, AgCardBorder)
+                        fallbackColor = AgCard,
+                        fallbackBorder = BorderStroke(1.dp, AgCardBorder)
                     ) {
                         Column(
                             modifier = Modifier.padding(18.dp),
@@ -758,11 +738,11 @@ fun SettingsScreen(
                 }
 
                 // Card 3: Web Bundle
-                Surface(
+                FluidGlassSurface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp),
-                    color = AgCard,
-                    border = BorderStroke(1.dp, AgCardBorder)
+                    fallbackColor = AgCard,
+                    fallbackBorder = BorderStroke(1.dp, AgCardBorder)
                 ) {
                     Column(
                         modifier = Modifier.padding(18.dp),
@@ -804,11 +784,8 @@ fun SettingsScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            OutlinedButton(
+                            SettingsSecondaryButton(
                                 onClick = { onImportBundleClick?.invoke() },
-                                border = BorderStroke(1.dp, AgCardBorder),
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = AgForeground),
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Icon(Icons.Default.FileOpen, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -817,11 +794,9 @@ fun SettingsScreen(
                             }
 
                             if (hasValidBundle && onClearBundleClick != null) {
-                                OutlinedButton(
+                                SettingsSecondaryButton(
                                     onClick = { onClearBundleClick.invoke() },
-                                    border = BorderStroke(1.dp, AgCardBorder),
-                                    shape = RoundedCornerShape(10.dp),
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = AgError)
+                                    contentColor = AgError
                                 ) {
                                     Icon(Icons.Default.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
@@ -831,10 +806,8 @@ fun SettingsScreen(
                         }
 
                         if (onClose == null && hasValidBundle && onLaunchJetskiWebClick != null) {
-                            Button(
+                            SettingsPrimaryButton(
                                 onClick = { onLaunchJetskiWebClick.invoke() },
-                                colors = ButtonDefaults.buttonColors(containerColor = AgAccentBlue, contentColor = Color.White),
-                                shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Icon(Icons.AutoMirrored.Filled.Launch, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -847,11 +820,11 @@ fun SettingsScreen(
 
                 // Card 3.5: Testing & Emulation
                 if (onLayoutEmulationChange != null || onTestNotification != null) {
-                    Surface(
+                    FluidGlassSurface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp),
-                        color = AgCard,
-                        border = BorderStroke(1.dp, AgCardBorder)
+                        fallbackColor = AgCard,
+                        fallbackBorder = BorderStroke(1.dp, AgCardBorder)
                     ) {
                         Column(
                             modifier = Modifier.padding(18.dp),
@@ -908,20 +881,16 @@ fun SettingsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 if (onTestNotification != null) {
-                                    OutlinedButton(
+                                    SettingsSecondaryButton(
                                         onClick = { onTestNotification.invoke() },
-                                        border = BorderStroke(1.dp, AgCardBorder),
-                                        shape = RoundedCornerShape(10.dp),
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         Text("Test Alert", fontFamily = googleSans, color = AgForeground, fontSize = 12.sp)
                                     }
                                 }
                                 if (onTestShareSheet != null) {
-                                    OutlinedButton(
+                                    SettingsSecondaryButton(
                                         onClick = { onTestShareSheet.invoke() },
-                                        border = BorderStroke(1.dp, AgCardBorder),
-                                        shape = RoundedCornerShape(10.dp),
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         Text("Test Share", fontFamily = googleSans, color = AgForeground, fontSize = 12.sp)
@@ -929,10 +898,8 @@ fun SettingsScreen(
                                 }
                             }
                             if (onToggleKeepAliveService != null) {
-                                OutlinedButton(
+                                SettingsSecondaryButton(
                                     onClick = { onToggleKeepAliveService.invoke() },
-                                    border = BorderStroke(1.dp, AgCardBorder),
-                                    shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Text("Toggle Keep-Alive Notification / QS Tile", fontFamily = googleSans, color = AgForeground, fontSize = 12.sp)
@@ -960,24 +927,17 @@ fun SettingsScreen(
                                             color = AgMutedText
                                         )
                                     }
-                                    Switch(
+                                    FluidGlassSwitch(
                                         checked = emulateLegacyVersion,
                                         onCheckedChange = { onEmulateLegacyVersionChange.invoke(it) },
-                                        colors = SwitchDefaults.colors(
-                                            checkedThumbColor = Color.White,
-                                            checkedTrackColor = AgAccentBlue,
-                                            uncheckedThumbColor = AgMutedText,
-                                            uncheckedTrackColor = AgSecondary
-                                        )
+                                        accentColor = AgAccentBlue
                                     )
                                 }
                             }
                             if (onDowngradeToLegacyClick != null) {
-                                OutlinedButton(
+                                SettingsSecondaryButton(
                                     onClick = { onDowngradeToLegacyClick.invoke() },
                                     enabled = !isUpdatingBackend,
-                                    border = BorderStroke(1.dp, AgCardBorder),
-                                    shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Text(
@@ -988,11 +948,68 @@ fun SettingsScreen(
                                     )
                                 }
                             }
+                            if (onReleaseChannelChange != null) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = "App Release Channel",
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            fontFamily = googleSans,
+                                            fontWeight = FontWeight.Medium
+                                        ),
+                                        color = Color.White
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        listOf("stable" to "Stable", "nightly" to "Nightly").forEach { (key, label) ->
+                                            val selected = releaseChannel.equals(key, ignoreCase = true)
+                                            Surface(
+                                                shape = RoundedCornerShape(50),
+                                                color = if (selected) AgAccentBlue.copy(alpha = 0.2f) else AgMutedSurface,
+                                                border = BorderStroke(
+                                                    1.dp,
+                                                    if (selected) AgAccentBlue else AgCardBorder
+                                                ),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .clickable { onReleaseChannelChange.invoke(key) }
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier.padding(vertical = 8.dp),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text(
+                                                        text = label,
+                                                        fontFamily = googleSans,
+                                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                                        color = if (selected) AgAccentBlue else AgMutedText,
+                                                        fontSize = 12.sp
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if (onCheckForUpdatesClick != null) {
+                                SettingsSecondaryButton(
+                                    onClick = { onCheckForUpdatesClick.invoke() },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = "Check for App Updates (${releaseChannel.replaceFirstChar { it.uppercase() }})",
+                                        fontFamily = googleSans,
+                                        color = AgForeground,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
                             if (onPreviewAppUpdateDialog != null) {
-                                OutlinedButton(
+                                SettingsSecondaryButton(
                                     onClick = { onPreviewAppUpdateDialog.invoke() },
-                                    border = BorderStroke(1.dp, AgAccentBlue.copy(alpha = 0.55f)),
-                                    shape = RoundedCornerShape(10.dp),
+                                    borderColor = AgAccentBlue.copy(alpha = 0.55f),
+                                    contentColor = AgAccentBlue,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Text(
@@ -1018,11 +1035,11 @@ fun SettingsScreen(
                         filesMb = dirSize(context.filesDir) / (1024.0 * 1024.0)
                     }
                 }
-                Surface(
+                FluidGlassSurface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp),
-                    color = AgCard,
-                    border = BorderStroke(1.dp, AgCardBorder)
+                    fallbackColor = AgCard,
+                    fallbackBorder = BorderStroke(1.dp, AgCardBorder)
                 ) {
                     Column(
                         modifier = Modifier.padding(18.dp),
@@ -1049,7 +1066,7 @@ fun SettingsScreen(
                                 color = AgMutedText
                             )
                         }
-                        OutlinedButton(
+                        SettingsSecondaryButton(
                             onClick = {
                                 scope.launch(Dispatchers.IO) {
                                     context.cacheDir.listFiles()?.forEach { it.deleteRecursively() }
@@ -1059,9 +1076,6 @@ fun SettingsScreen(
                                     }
                                 }
                             },
-                            border = BorderStroke(1.dp, AgCardBorder),
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = AgForeground),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Icon(Icons.Default.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -1081,11 +1095,11 @@ fun SettingsScreen(
                 // Web Preview & Local Port Forwarding Card
                 if (onOpenWebPreview != null || onAddForwardedPort != null) {
                     var newPortText by remember { mutableStateOf("") }
-                    Surface(
+                    FluidGlassSurface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp),
-                        color = AgCard,
-                        border = BorderStroke(1.dp, AgCardBorder)
+                        fallbackColor = AgCard,
+                        fallbackBorder = BorderStroke(1.dp, AgCardBorder)
                     ) {
                         Column(
                             modifier = Modifier.padding(18.dp),
@@ -1159,7 +1173,7 @@ fun SettingsScreen(
                                         singleLine = true,
                                         modifier = Modifier.weight(1f)
                                     )
-                                    Button(
+                                    SettingsPrimaryButton(
                                         onClick = {
                                             val p = newPortText.toIntOrNull()
                                             if (p != null && p in 1..65535) {
@@ -1167,23 +1181,19 @@ fun SettingsScreen(
                                                 newPortText = ""
                                             }
                                         },
-                                        enabled = (newPortText.toIntOrNull() ?: 0) in 1..65535,
-                                        colors = ButtonDefaults.buttonColors(containerColor = AgAccentBlue, contentColor = Color.White),
-                                        shape = RoundedCornerShape(10.dp)
+                                        enabled = (newPortText.toIntOrNull() ?: 0) in 1..65535
                                     ) {
                                         Text("Add", fontFamily = googleSans)
                                     }
                                 }
                             }
                             if (onOpenWebPreview != null) {
-                                OutlinedButton(
+                                SettingsSecondaryButton(
                                     onClick = {
                                         val firstPort = forwardedPorts.firstOrNull() ?: 3000
                                         onOpenWebPreview.invoke("http://127.0.0.1:$firstPort")
                                         onClose?.invoke()
                                     },
-                                    border = BorderStroke(1.dp, AgCardBorder),
-                                    shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Icon(Icons.Default.Language, contentDescription = null, modifier = Modifier.size(16.dp), tint = AgAccentBlue)
@@ -1217,11 +1227,11 @@ fun SettingsScreen(
 
                     val workspaceRoot = remember(context) { File(context.filesDir, "workspace") }
 
-                    Surface(
+                    FluidGlassSurface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp),
-                        color = AgCard,
-                        border = BorderStroke(1.dp, AgCardBorder)
+                        fallbackColor = AgCard,
+                        fallbackBorder = BorderStroke(1.dp, AgCardBorder)
                     ) {
                         Column(
                             modifier = Modifier.padding(18.dp),
@@ -1304,24 +1314,20 @@ fun SettingsScreen(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         if (!hasGitAccount) {
-                                            Button(
+                                            SettingsPrimaryButton(
                                                 onClick = { showGitSignInDialog = true },
-                                                colors = ButtonDefaults.buttonColors(containerColor = AgAccentBlue, contentColor = Color.White),
-                                                shape = RoundedCornerShape(10.dp),
                                                 modifier = Modifier.weight(1f)
                                             ) {
                                                 Text("Sign in to Git", fontFamily = googleSans)
                                             }
                                         } else {
-                                            OutlinedButton(
+                                            SettingsSecondaryButton(
                                                 onClick = { showGitSignInDialog = true },
-                                                border = BorderStroke(1.dp, AgCardBorder),
-                                                shape = RoundedCornerShape(10.dp),
                                                 modifier = Modifier.weight(1f)
                                             ) {
                                                 Text("Switch Account", fontFamily = googleSans, color = Color.White)
                                             }
-                                            OutlinedButton(
+                                            SettingsSecondaryButton(
                                                 onClick = {
                                                     secretStorage?.clearGitPat()
                                                     secretStorage?.clearSshPrivateKey()
@@ -1334,8 +1340,8 @@ fun SettingsScreen(
                                                     onSyncGitCredentialsToRootfs?.invoke()
                                                     gitAuthMsg = "Logged out of Git"
                                                 },
-                                                border = BorderStroke(1.dp, AgError.copy(alpha = 0.5f)),
-                                                shape = RoundedCornerShape(10.dp),
+                                                borderColor = AgError.copy(alpha = 0.5f),
+                                                contentColor = AgError,
                                                 modifier = Modifier.weight(1f)
                                             ) {
                                                 Text("Log out of Git", fontFamily = googleSans, color = AgError)
@@ -1423,7 +1429,7 @@ fun SettingsScreen(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Button(
+                                        SettingsPrimaryButton(
                                             onClick = {
                                                 secretStorage?.let { store ->
                                                     if (gitPatInput.isBlank()) store.clearGitPat() else store.saveGitPat(gitPatInput)
@@ -1433,13 +1439,11 @@ fun SettingsScreen(
                                                 onSyncGitCredentialsToRootfs?.invoke()
                                                 gitAuthMsg = "Git credentials saved to Keystore & synced to PRoot"
                                             },
-                                            colors = ButtonDefaults.buttonColors(containerColor = AgAccentBlue, contentColor = Color.White),
-                                            shape = RoundedCornerShape(10.dp),
                                             modifier = Modifier.weight(1f)
                                         ) {
                                             Text("Save Git Auth", fontFamily = googleSans)
                                         }
-                                        OutlinedButton(
+                                        SettingsSecondaryButton(
                                             onClick = {
                                                 secretStorage?.clearGitPat()
                                                 secretStorage?.clearSshPrivateKey()
@@ -1450,9 +1454,7 @@ fun SettingsScreen(
                                                 gitEmailInput = ""
                                                 onSyncGitCredentialsToRootfs?.invoke()
                                                 gitAuthMsg = "Git credentials cleared"
-                                            },
-                                            border = BorderStroke(1.dp, AgCardBorder),
-                                            shape = RoundedCornerShape(10.dp)
+                                            }
                                         ) {
                                             Text("Clear", fontFamily = googleSans, color = AgForeground)
                                         }
@@ -1482,7 +1484,7 @@ fun SettingsScreen(
                                     singleLine = true,
                                     modifier = Modifier.weight(1f)
                                 )
-                                Button(
+                                SettingsPrimaryButton(
                                     onClick = {
                                         val url = cloneUrlInput.trim()
                                         isCloning = true
@@ -1517,9 +1519,7 @@ fun SettingsScreen(
                                             }
                                         }
                                     },
-                                    enabled = !isCloning && cloneUrlInput.isNotBlank(),
-                                    colors = ButtonDefaults.buttonColors(containerColor = AgAccentBlue, contentColor = Color.White),
-                                    shape = RoundedCornerShape(10.dp)
+                                    enabled = !isCloning && cloneUrlInput.isNotBlank()
                                 ) {
                                     Text(if (isCloning) "..." else "Clone", fontFamily = googleSans)
                                 }
@@ -1532,7 +1532,7 @@ fun SettingsScreen(
                                 )
                             }
 
-                            OutlinedButton(
+                            SettingsSecondaryButton(
                                 onClick = {
                                     val repos = dev.agentic.core.network.hub.GitWorkspaceManager.listWorkspaces(workspaceRoot)
                                     val initial = repos.firstOrNull()
@@ -1541,8 +1541,6 @@ fun SettingsScreen(
                                     gitOpMsg = null
                                     showGitSheet = true
                                 },
-                                border = BorderStroke(1.dp, AgCardBorder),
-                                shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text("Open Git Branch & Commit Sheet", fontFamily = googleSans, color = Color.White)
@@ -1554,20 +1552,16 @@ fun SettingsScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     if (onExportAgproj != null) {
-                                        OutlinedButton(
+                                        SettingsSecondaryButton(
                                             onClick = { onExportAgproj.invoke() },
-                                            border = BorderStroke(1.dp, AgCardBorder),
-                                            shape = RoundedCornerShape(10.dp),
                                             modifier = Modifier.weight(1f)
                                         ) {
                                             Text("Export .agproj", fontFamily = googleSans, color = AgForeground)
                                         }
                                     }
                                     if (onImportAgproj != null) {
-                                        OutlinedButton(
+                                        SettingsSecondaryButton(
                                             onClick = { onImportAgproj.invoke() },
-                                            border = BorderStroke(1.dp, AgCardBorder),
-                                            shape = RoundedCornerShape(10.dp),
                                             modifier = Modifier.weight(1f)
                                         ) {
                                             Text("Import .agproj", fontFamily = googleSans, color = AgForeground)
@@ -1592,19 +1586,15 @@ fun SettingsScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    OutlinedButton(
+                                    SettingsSecondaryButton(
                                         onClick = { onPickSafSyncFolder.invoke() },
-                                        border = BorderStroke(1.dp, AgCardBorder),
-                                        shape = RoundedCornerShape(10.dp),
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         Text("Link Folder", fontFamily = googleSans, color = AgForeground)
                                     }
                                     if (onRunSafSync != null && !safSyncTreeUri.isNullOrBlank()) {
-                                        Button(
+                                        SettingsPrimaryButton(
                                             onClick = { onRunSafSync.invoke() },
-                                            colors = ButtonDefaults.buttonColors(containerColor = AgAccentBlue, contentColor = Color.White),
-                                            shape = RoundedCornerShape(10.dp),
                                             modifier = Modifier.weight(1f)
                                         ) {
                                             Text("Sync Now", fontFamily = googleSans)
@@ -1743,16 +1733,16 @@ fun SettingsScreen(
                                                 singleLine = true,
                                                 modifier = Modifier.fillMaxWidth()
                                             )
-                                            Button(
+                                            SettingsPrimaryButton(
                                                 onClick = {
-                                                    val repo = selectedRepoDir ?: return@Button
+                                                    val repo = selectedRepoDir ?: return@SettingsPrimaryButton
                                                     if (secretStorage?.getGitUserName().isNullOrBlank() &&
                                                         secretStorage?.getGitUserEmail().isNullOrBlank() &&
                                                         secretStorage?.getGitPat().isNullOrBlank() &&
                                                         secretStorage?.getSshPrivateKey().isNullOrBlank()
                                                     ) {
                                                         showGitSignInDialog = true
-                                                        return@Button
+                                                        return@SettingsPrimaryButton
                                                     }
                                                     scope.launch(Dispatchers.IO) {
                                                         val res = dev.agentic.core.network.hub.GitWorkspaceManager.stageAndCommit(
@@ -1775,8 +1765,6 @@ fun SettingsScreen(
                                                     }
                                                 },
                                                 enabled = commitMessageInput.isNotBlank(),
-                                                colors = ButtonDefaults.buttonColors(containerColor = AgAccentBlue, contentColor = Color.White),
-                                                shape = RoundedCornerShape(10.dp),
                                                 modifier = Modifier.fillMaxWidth()
                                             ) {
                                                 Text("Stage All & Commit", fontFamily = googleSans)
@@ -1803,11 +1791,11 @@ fun SettingsScreen(
                 var logsCopiedMsg by remember { mutableStateOf<String?>(null) }
                 val patchReport = dev.agentic.core.network.jetski.JetskiBundleLoader.lastPatchReport
                 val missedPatches = patchReport?.missingCorePatches().orEmpty()
-                Surface(
+                FluidGlassSurface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp),
-                    color = AgCard,
-                    border = BorderStroke(1.dp, AgCardBorder)
+                    fallbackColor = AgCard,
+                    fallbackBorder = BorderStroke(1.dp, AgCardBorder)
                 ) {
                     Column(
                         modifier = Modifier.padding(18.dp),
@@ -1873,7 +1861,7 @@ fun SettingsScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                OutlinedButton(
+                                SettingsSecondaryButton(
                                     onClick = {
                                         logsCopiedMsg = null
                                         scope.launch(Dispatchers.IO) {
@@ -1886,20 +1874,16 @@ fun SettingsScreen(
                                             withContext(Dispatchers.Main) { logLines = out }
                                         }
                                     },
-                                    border = BorderStroke(1.dp, AgCardBorder),
-                                    shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Text("Refresh", fontFamily = googleSans, color = AgForeground)
                                 }
-                                OutlinedButton(
+                                SettingsSecondaryButton(
                                     onClick = {
                                         val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
                                         cm?.setPrimaryClip(android.content.ClipData.newPlainText("Antigravity Logs", logLines))
                                         logsCopiedMsg = "Logs copied"
                                     },
-                                    border = BorderStroke(1.dp, AgCardBorder),
-                                    shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Text("Copy Logs", fontFamily = googleSans, color = AgForeground)
@@ -1932,8 +1916,52 @@ fun SettingsScreen(
                     }
                 }
 
+                // Card 6: Open Source Credits
+                FluidGlassSurface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    fallbackColor = AgCard,
+                    fallbackBorder = BorderStroke(1.dp, AgCardBorder)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Open Source Acknowledgements",
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontFamily = googleSans,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = Color.White
+                        )
+                        Text(
+                            text = "Fluid spring-squish popup buttons use design concepts and inspiration from bilalgursen/liquid-glass (MIT License).",
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = googleSans),
+                            color = AgMutedText
+                        )
+                        SettingsSecondaryButton(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(
+                                        android.content.Intent(
+                                            android.content.Intent.ACTION_VIEW,
+                                            android.net.Uri.parse("https://github.com/bilalgursen/liquid-glass")
+                                        )
+                                    )
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.Launch, contentDescription = null, modifier = Modifier.size(16.dp), tint = AgAccentBlue)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("github.com/bilalgursen/liquid-glass (MIT)", fontFamily = googleSans, color = AgForeground, fontSize = 12.sp)
+                        }
+                    }
+                }
+
                 Text(
-                    text = "Antigravity for Android • v1.3.0",
+                    text = "Antigravity for Android • v1.4.0",
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = googleSans),
                     color = AgSubtleText,
                     modifier = Modifier
@@ -1942,5 +1970,73 @@ fun SettingsScreen(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun SettingsPrimaryButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    containerColor: Color = AgAccentBlue,
+    shape: Shape = RoundedCornerShape(10.dp),
+    content: @Composable RowScope.() -> Unit
+) {
+    if (LocalLiquidGlassEnabled.current) {
+        FluidGlassButton(
+            onClick = onClick,
+            modifier = modifier,
+            enabled = enabled,
+            material = FluidGlassMaterial.Tinted,
+            tintColor = containerColor,
+            contentColor = Color.White,
+            shape = RoundedCornerShape(50),
+            content = content
+        )
+    } else {
+        Button(
+            onClick = onClick,
+            enabled = enabled,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = containerColor,
+                contentColor = Color.White
+            ),
+            shape = shape,
+            modifier = modifier,
+            content = content
+        )
+    }
+}
+
+@Composable
+private fun SettingsSecondaryButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    borderColor: Color = AgCardBorder,
+    contentColor: Color = AgForeground,
+    shape: Shape = RoundedCornerShape(10.dp),
+    content: @Composable RowScope.() -> Unit
+) {
+    if (LocalLiquidGlassEnabled.current) {
+        FluidGlassButton(
+            onClick = onClick,
+            modifier = modifier,
+            enabled = enabled,
+            material = FluidGlassMaterial.Clear,
+            contentColor = contentColor,
+            shape = RoundedCornerShape(50),
+            content = content
+        )
+    } else {
+        OutlinedButton(
+            onClick = onClick,
+            enabled = enabled,
+            border = BorderStroke(1.dp, borderColor),
+            shape = shape,
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = contentColor),
+            modifier = modifier,
+            content = content
+        )
     }
 }

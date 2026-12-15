@@ -61,6 +61,8 @@ internal class LocalStreamProxyServer(
     private fun handleClient(socket: Socket) {
         socket.use { sock ->
             try {
+                sock.tcpNoDelay = true
+                sock.setPerformancePreferences(0, 2, 1)
                 sock.soTimeout = 10_000
                 val input = BufferedInputStream(sock.getInputStream())
                 val out = BufferedOutputStream(sock.getOutputStream())
@@ -139,16 +141,35 @@ internal class LocalStreamProxyServer(
                 reqBuilder.header(RemoteHubConnectionManager.HEADER_CSRF_TOKEN, config.csrfToken)
                 reqBuilder.header(RemoteHubConnectionManager.HEADER_CONNECT_PROTOCOL, "1")
 
-                val streamingClient = client.newBuilder()
-                    .readTimeout(0, TimeUnit.MILLISECONDS)
-                    .build()
-                val call = streamingClient.newCall(reqBuilder.build())
+                val isLongStream = path.contains("Stream", ignoreCase = true) ||
+                    path.contains("Subscribe", ignoreCase = true) ||
+                    path.contains("Watch", ignoreCase = true)
+                val upstreamClient = if (isLongStream) {
+                    client.newBuilder()
+                        .readTimeout(0, TimeUnit.MILLISECONDS)
+                        .build()
+                } else {
+                    client
+                }
+                val call = upstreamClient.newCall(reqBuilder.build())
                 try {
                     call.execute().use { response ->
                         val respCt = response.header("content-type") ?: GrpcWebFrameCodec.CONTENT_TYPE_GRPC_WEB_JSON
+                        val statusMsg = response.message.ifBlank { "OK" }
                         val headerText = buildString {
-                            append("HTTP/1.1 ${response.code} OK\r\n")
+                            append("HTTP/1.1 ${response.code} $statusMsg\r\n")
                             append("Content-Type: $respCt\r\n")
+                            for ((name, value) in response.headers) {
+                                if (!name.equals("content-type", ignoreCase = true) &&
+                                    !name.equals("content-length", ignoreCase = true) &&
+                                    !name.equals("transfer-encoding", ignoreCase = true) &&
+                                    !name.equals("connection", ignoreCase = true) &&
+                                    !name.equals("content-encoding", ignoreCase = true) &&
+                                    !name.startsWith("access-control-", ignoreCase = true)
+                                ) {
+                                    append("$name: $value\r\n")
+                                }
+                            }
                             append("Access-Control-Allow-Origin: *\r\n")
                             append("Access-Control-Expose-Headers: *\r\n")
                             append("Cache-Control: no-cache\r\n")

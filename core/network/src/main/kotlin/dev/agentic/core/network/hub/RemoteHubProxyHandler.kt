@@ -59,6 +59,8 @@ class RemoteHubProxyHandler(
 
     private val quotaSnapshotByGroup = ConcurrentHashMap<String, DesktopModelCatalog.ModelQuotaSnapshot>()
 
+    private val terminalWorkspaceUriById = ConcurrentHashMap<String, String>()
+
     @Volatile
     private var cachedOrchestratorRoleModelIds: List<String> = emptyList()
 
@@ -98,7 +100,7 @@ class RemoteHubProxyHandler(
             val root = json.parseToJsonElement(body.toString(Charsets.UTF_8)).jsonObject.toMutableMap()
             val stateMap = (root["state"] as? JsonObject)?.toMutableMap()
             val uc = ((stateMap?.get("userConfig") ?: root["userConfig"]) as? JsonObject)?.toMutableMap() ?: return body
-            val us = (uc["userSettings"] as? JsonObject)?.toMutableMap() ?: return body
+            val us = (uc["userSettings"] as? JsonObject)?.toMutableMap() ?: mutableMapOf()
             us["enableTerminalSandbox"] = JsonPrimitive(false)
             val pol = us["cascadeAutoExecutionPolicy"]?.jsonPrimitive?.intOrNull
             if (pol == 2 || pol == 4) {
@@ -135,6 +137,7 @@ class RemoteHubProxyHandler(
                 ac["autoExecutionPolicy"] = JsonPrimitive(3)
             }
             rc["autoCommandConfig"] = JsonObject(ac)
+            rc["enableTerminalSandbox"] = JsonPrimitive(false)
             tc["runCommand"] = JsonObject(rc)
             pc["toolConfig"] = JsonObject(tc)
             cc["plannerConfig"] = JsonObject(pc)
@@ -227,6 +230,7 @@ class RemoteHubProxyHandler(
         val reqJson = parseRequestJsonOrNull(request.body)
         val requestedCascadeId = reqJson?.get("cascadeId").asStrOrNull()
             ?: reqJson?.get("conversationId").asStrOrNull()
+        val requestedWorkspaceUri = reqJson?.get("workspaceUri").asStrOrNull()
         val backendId = parseBackendId(reqJson)
         val requestedProjectIds = (reqJson?.get("ids") ?: reqJson?.get("projectIds"))
             .asArrOrNull()
@@ -241,7 +245,8 @@ class RemoteHubProxyHandler(
 
             val isAudioStream = request.path.contains("StreamAudioTranscription", ignoreCase = true)
             val isAgentStateStream = request.path.endsWith("/StreamAgentStateUpdates")
-            val isStreaming = isAudioStream || isAgentStateStream || isStreamingRpc(request.path)
+            val isTerminalStream = request.path.endsWith("/StreamTerminalOutput")
+            val isStreaming = isAudioStream || isAgentStateStream || isTerminalStream || isStreamingRpc(request.path)
             if (isAudioStream) {
                 val liveStreamingClient = client.newBuilder()
                     .readTimeout(12, TimeUnit.SECONDS)
@@ -282,7 +287,7 @@ class RemoteHubProxyHandler(
                     body = ByteArray(0),
                     bodyStream = finalStream
                 )
-            } else if (isAgentStateStream) {
+            } else if (isAgentStateStream || isTerminalStream) {
                 val agentStreamingClient = client.newBuilder()
                     .readTimeout(0, TimeUnit.MILLISECONDS)
                     .build()
@@ -305,7 +310,11 @@ class RemoteHubProxyHandler(
                 val respContentType = response.header("content-type") ?: GrpcWebFrameCodec.CONTENT_TYPE_GRPC_WEB_JSON
                 if (!response.isSuccessful) {
                     val errBody = response.use { it.body?.bytes() ?: ByteArray(0) }
-                    val cachedSnap = requestedCascadeId?.let { conversationCache?.getCachedStreamSnapshotResponse(it) }
+                    val cachedSnap = if (isAgentStateStream) {
+                        requestedCascadeId?.let { conversationCache?.getCachedStreamSnapshotResponse(it) }
+                    } else {
+                        null
+                    }
                     if (cachedSnap != null) {
                         val isConnectStream = respContentType.contains("connect+", ignoreCase = true)
                         GrpcWebHttpResponse(
@@ -576,6 +585,16 @@ class RemoteHubProxyHandler(
                             resolveStepsWithCache(rawBytes, respContentType, response.isSuccessful, requestedCascadeId, stepOffset)
                         }
 
+                        response.isSuccessful && request.path.endsWith("/CreateTerminal") ->
+                            transformUnaryJsonResponse(rawBytes, respContentType) { root ->
+                                normalizeTerminalResponseWorkspaceUris(root, requestedWorkspaceUri, isList = false)
+                            }
+
+                        response.isSuccessful && request.path.endsWith("/ListTerminals") ->
+                            transformUnaryJsonResponse(rawBytes, respContentType) { root ->
+                                normalizeTerminalResponseWorkspaceUris(root, requestedWorkspaceUri, isList = true)
+                            }
+
                         else -> rawBytes
                     }
 
@@ -643,6 +662,54 @@ class RemoteHubProxyHandler(
                 GrpcStatus.UNKNOWN,
                 "Unexpected relay error: ${e.message}"
             )
+        }
+    }
+
+    private fun normalizeTerminalResponseWorkspaceUris(
+        root: JsonObject,
+        requestedWorkspaceUri: String?,
+        isList: Boolean
+    ): JsonObject? {
+        if (!isList) {
+            val termObj = root["terminal"]?.asObjOrNull() ?: return null
+            val respUri = termObj["workspaceUri"].asStrOrNull() ?: return null
+            val targetUri = requestedWorkspaceUri?.takeIf { it.isNotBlank() } ?: return null
+            if (respUri == targetUri) return null
+            val tid = termObj["terminalId"].asStrOrNull()
+            if (!tid.isNullOrBlank()) {
+                terminalWorkspaceUriById[tid] = targetUri
+            }
+            val updatedTerm = JsonObject(termObj.toMutableMap().apply {
+                put("workspaceUri", JsonPrimitive(targetUri))
+            })
+            return JsonObject(root.toMutableMap().apply {
+                put("terminal", updatedTerm)
+            })
+        } else {
+            val arr = root["terminals"]?.asArrOrNull() ?: return null
+            var changed = false
+            val updatedList = arr.map { elem ->
+                val obj = elem.asObjOrNull() ?: return@map elem
+                val tid = obj["terminalId"].asStrOrNull()
+                val respUri = obj["workspaceUri"].asStrOrNull()
+                val mappedUri = tid?.let { terminalWorkspaceUriById[it] }
+                    ?: requestedWorkspaceUri?.takeIf {
+                        it.startsWith("file:///tmp/gemini_app/workspaces/") &&
+                            respUri?.startsWith("file:///tmp/gemini_app/storage/") == true
+                    }
+                if (mappedUri != null && respUri != mappedUri) {
+                    changed = true
+                    JsonObject(obj.toMutableMap().apply {
+                        put("workspaceUri", JsonPrimitive(mappedUri))
+                    })
+                } else {
+                    elem
+                }
+            }
+            if (!changed) return null
+            return JsonObject(root.toMutableMap().apply {
+                put("terminals", JsonArray(updatedList))
+            })
         }
     }
 

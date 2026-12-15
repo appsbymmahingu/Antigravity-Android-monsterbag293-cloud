@@ -51,6 +51,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -124,6 +125,7 @@ fun JetskiWebViewHost(
     rpcHandler: LanguageServerGrpcWebHandler? = null,
     codeSyntaxTheme: String = "Default",
     defaultDeviceThemeEnabled: Boolean = false,
+    onDefaultDeviceThemeChange: ((Boolean) -> Unit)? = null,
     layoutEmulation: String = "Auto",
     reloadSignal: Int = 0,
     showWebPreview: Boolean = false,
@@ -144,20 +146,36 @@ fun JetskiWebViewHost(
     val isSystemDark = androidx.compose.foundation.isSystemInDarkTheme()
     val colorScheme = MaterialTheme.colorScheme
     val isDynamicThemeActive = defaultDeviceThemeEnabled && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
-    val deviceThemeJson = remember(isDynamicThemeActive, isSystemDark, colorScheme) {
+    val deviceThemeJson = remember(isDynamicThemeActive, isSystemDark, colorScheme, context) {
         fun Color.toCssHex(): String = String.format("#%06X", 0xFFFFFF and this.toArgb())
+        fun buildPaletteJson(scheme: androidx.compose.material3.ColorScheme): JSONObject {
+            val bgInt = scheme.background.toArgb()
+            val fgHex = if (androidx.core.graphics.ColorUtils.calculateLuminance(bgInt) > 0.5) "#000000" else "#FFFFFF"
+            val accentColor = scheme.secondary
+            val accentInt = accentColor.toArgb()
+            val accentFgHex = if (androidx.core.graphics.ColorUtils.calculateLuminance(accentInt) > 0.45) "#000000" else "#FFFFFF"
+            return JSONObject().apply {
+                put("bg", scheme.background.toCssHex())
+                put("fg", fgHex)
+                put("accent", accentColor.toCssHex())
+                put("accentFg", accentFgHex)
+            }
+        }
         JSONObject().apply {
             put("enabled", isDynamicThemeActive)
+            put("supported", android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S)
             put("isDark", isSystemDark)
-            if (isDynamicThemeActive) {
-                put("bg", colorScheme.background.toCssHex())
-                put("surface", colorScheme.surfaceContainerLow.toCssHex())
-                put("surfaceAlt", colorScheme.surfaceContainer.toCssHex())
-                put("fg", colorScheme.onBackground.toCssHex())
-                put("mutedFg", colorScheme.onSurfaceVariant.toCssHex())
-                put("accent", colorScheme.primary.toCssHex())
-                put("onAccent", colorScheme.onPrimary.toCssHex())
-                put("border", colorScheme.outlineVariant.toCssHex())
+            if (isDynamicThemeActive && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                val darkScheme = androidx.compose.material3.dynamicDarkColorScheme(context)
+                val lightScheme = androidx.compose.material3.dynamicLightColorScheme(context)
+                val activeScheme = if (isSystemDark) darkScheme else lightScheme
+                val activeObj = buildPaletteJson(activeScheme)
+                put("bg", activeObj.getString("bg"))
+                put("fg", activeObj.getString("fg"))
+                put("accent", activeObj.getString("accent"))
+                put("accentFg", activeObj.getString("accentFg"))
+                put("dark", buildPaletteJson(darkScheme))
+                put("light", buildPaletteJson(lightScheme))
             }
         }.toString()
     }
@@ -184,7 +202,39 @@ fun JetskiWebViewHost(
             webViewRef?.loadUrl(targetUrl)
         }
     }
+    androidx.compose.runtime.DisposableEffect(context, webViewRef) {
+        val appContext = context.applicationContext
+        val trimCallback = object : android.content.ComponentCallbacks2 {
+            override fun onTrimMemory(level: Int) {
+                if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+                    level == android.content.ComponentCallbacks2.TRIM_MEMORY_MODERATE ||
+                    level == android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE
+                ) {
+                    webViewRef?.post {
+                        runCatching {
+                            webViewRef?.clearCache(false)
+                            @Suppress("DEPRECATION")
+                            webViewRef?.freeMemory()
+                        }
+                    }
+                }
+            }
+
+            override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {}
+
+            @Deprecated("Deprecated in Java")
+            override fun onLowMemory() {
+                onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
+            }
+        }
+        appContext.registerComponentCallbacks(trimCallback)
+        onDispose {
+            runCatching { appContext.unregisterComponentCallbacks(trimCallback) }
+        }
+    }
     var isAppInForeground by remember { mutableStateOf(true) }
+    var isWebOverlayMenuActive by remember { mutableStateOf(false) }
+    val isTerminalFocused = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
     var activeAgentCount by remember { mutableStateOf(0) }
     val lastFinishedNotifByCascade = remember { java.util.concurrent.ConcurrentHashMap<String, Long>() }
 
@@ -394,7 +444,81 @@ fun JetskiWebViewHost(
         if ((context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
             WebView.setWebContentsDebuggingEnabled(true)
         }
-        WebView(context).apply {
+        val terminalKeyCharMap = runCatching {
+            android.view.KeyCharacterMap.load(android.view.KeyCharacterMap.VIRTUAL_KEYBOARD)
+        }.getOrNull()
+        object : WebView(context) {
+            override fun onCreateInputConnection(
+                outAttrs: android.view.inputmethod.EditorInfo
+            ): android.view.inputmethod.InputConnection? {
+                val ic = super.onCreateInputConnection(outAttrs) ?: return null
+                if (!isTerminalFocused.get()) return ic
+                outAttrs.inputType =
+                    android.text.InputType.TYPE_CLASS_TEXT or
+                    android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or
+                    android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                outAttrs.imeOptions =
+                    (outAttrs.imeOptions and android.view.inputmethod.EditorInfo.IME_MASK_ACTION.inv()) or
+                    android.view.inputmethod.EditorInfo.IME_ACTION_NONE or
+                    android.view.inputmethod.EditorInfo.IME_FLAG_NO_ENTER_ACTION or
+                    android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                return object : android.view.inputmethod.InputConnectionWrapper(ic, false) {
+                    private fun dispatchKeyCode(keyCode: Int): Boolean {
+                        val now = android.os.SystemClock.uptimeMillis()
+                        val down = ic.sendKeyEvent(
+                            android.view.KeyEvent(
+                                now,
+                                now,
+                                android.view.KeyEvent.ACTION_DOWN,
+                                keyCode,
+                                0
+                            )
+                        )
+                        val up = ic.sendKeyEvent(
+                            android.view.KeyEvent(
+                                now,
+                                now,
+                                android.view.KeyEvent.ACTION_UP,
+                                keyCode,
+                                0
+                            )
+                        )
+                        return down || up
+                    }
+
+                    override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
+                        val raw = text?.toString().orEmpty()
+                        if (raw.isNotEmpty() && raw.length <= 32 && terminalKeyCharMap != null) {
+                            val events = runCatching { terminalKeyCharMap.getEvents(raw.toCharArray()) }.getOrNull()
+                            if (events != null && events.isNotEmpty()) {
+                                for (ev in events) {
+                                    ic.sendKeyEvent(ev)
+                                }
+                                return true
+                            }
+                        }
+                        return super.commitText(text, newCursorPosition)
+                    }
+
+                    override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
+                        if (beforeLength > 0 && afterLength == 0) {
+                            val count = beforeLength.coerceAtMost(32)
+                            repeat(count) { dispatchKeyCode(android.view.KeyEvent.KEYCODE_DEL) }
+                            return true
+                        }
+                        return super.deleteSurroundingText(beforeLength, afterLength)
+                    }
+
+                    override fun performEditorAction(editorAction: Int): Boolean {
+                        if (editorAction != android.view.inputmethod.EditorInfo.IME_ACTION_NONE) {
+                            dispatchKeyCode(android.view.KeyEvent.KEYCODE_ENTER)
+                            return true
+                        }
+                        return super.performEditorAction(editorAction)
+                    }
+                }
+            }
+        }.apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -903,6 +1027,52 @@ fun JetskiWebViewHost(
                     fun getDeviceThemeJson(): String = latestDeviceThemeJson
 
                     @JavascriptInterface
+                    fun setDefaultDeviceTheme(enabled: Boolean) {
+                        mainHandler.post {
+                            onDefaultDeviceThemeChange?.invoke(enabled)
+                        }
+                    }
+
+                    @JavascriptInterface
+                    fun setOverlayMenuActive(active: Boolean) {
+                        mainHandler.post {
+                            if (isWebOverlayMenuActive != active) {
+                                isWebOverlayMenuActive = active
+                            }
+                        }
+                    }
+
+                    @JavascriptInterface
+                    fun setTerminalFocused(focused: Boolean) {
+                        val prev = isTerminalFocused.getAndSet(focused)
+                        if (prev != focused) {
+                            mainHandler.post {
+                                val imm = context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)
+                                    as? android.view.inputmethod.InputMethodManager
+                                imm?.restartInput(this@apply)
+                            }
+                        }
+                    }
+
+                    @JavascriptInterface
+                    fun saveExtractedAppLogoPng(dataUrl: String): Boolean {
+                        return runCatching {
+                            val base64Part = dataUrl.substringAfter("base64,", "")
+                            if (base64Part.isBlank()) return false
+                            val bytes = android.util.Base64.decode(base64Part, android.util.Base64.DEFAULT)
+                            if (bytes.size < 100) return false
+                            val decoded = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                                ?: return false
+                            decoded.recycle()
+                            val outFile = File(context.filesDir, "extracted_antigravity_logo.png")
+                            val tmpFile = File(context.filesDir, "extracted_antigravity_logo.png.tmp")
+                            tmpFile.writeBytes(bytes)
+                            tmpFile.renameTo(outFile)
+                            true
+                        }.getOrDefault(false)
+                    }
+
+                    @JavascriptInterface
                     fun getLayoutEmulation(): String = layoutEmulation
 
                     @JavascriptInterface
@@ -922,13 +1092,22 @@ fun JetskiWebViewHost(
                         mainHandler.post {
                             try {
                                 isDarkTheme = isDark
-                                this@apply.setBackgroundColor(
-                                    if (isDark) android.graphics.Color.BLACK else android.graphics.Color.WHITE
-                                )
+                                val bgInt = if (isDynamicThemeActive && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                                    val scheme = if (isDark) {
+                                        androidx.compose.material3.dynamicDarkColorScheme(context)
+                                    } else {
+                                        androidx.compose.material3.dynamicLightColorScheme(context)
+                                    }
+                                    scheme.background.toArgb()
+                                } else {
+                                    if (isDark) JETBOX_DARK_BG_COLOR else android.graphics.Color.WHITE
+                                }
+                                this@apply.setBackgroundColor(bgInt)
                                 val window = (context as? Activity)?.window ?: return@post
                                 @Suppress("DEPRECATION")
-                                window.navigationBarColor =
-                                    if (isDark) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+                                window.navigationBarColor = android.graphics.Color.TRANSPARENT
+                                @Suppress("DEPRECATION")
+                                window.statusBarColor = android.graphics.Color.TRANSPARENT
                                 val controller = androidx.core.view.WindowCompat.getInsetsController(window, this@apply)
                                 controller.isAppearanceLightStatusBars = !isDark
                                 controller.isAppearanceLightNavigationBars = !isDark
@@ -1334,6 +1513,7 @@ fun JetskiWebViewHost(
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
                 isPageLoading = true
+                isTerminalFocused.set(false)
                 if (!url.isNullOrBlank() && !url.startsWith("about:")) {
                     contentMounted = false
                 }
@@ -1538,15 +1718,21 @@ fun JetskiWebViewHost(
         )
     }
 
-    androidx.compose.runtime.LaunchedEffect(deviceThemeJson, isDynamicThemeActive, isSystemDark, webView, isPageLoading) {
-        val bgInt = if (isDynamicThemeActive) colorScheme.background.toArgb() else JETBOX_DARK_BG_COLOR
+    androidx.compose.runtime.LaunchedEffect(deviceThemeJson, isDynamicThemeActive, isSystemDark, isDarkTheme, webView, isPageLoading) {
+        val bgInt = if (isDynamicThemeActive) {
+            if (isDarkTheme) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+        } else if (isDarkTheme) {
+            JETBOX_DARK_BG_COLOR
+        } else {
+            android.graphics.Color.WHITE
+        }
         webView.setBackgroundColor(bgInt)
         webView.evaluateJavascript(
             "window.__agyApplyDeviceTheme?.(${JSONObject.quote(deviceThemeJson)});",
             null
         )
         (context as? android.app.Activity)?.let { act ->
-            val lightBars = isDynamicThemeActive && !isSystemDark
+            val lightBars = !isDarkTheme
             androidx.core.view.WindowCompat.getInsetsController(act.window, act.window.decorView).apply {
                 isAppearanceLightStatusBars = lightBars
                 isAppearanceLightNavigationBars = lightBars
@@ -1602,19 +1788,232 @@ fun JetskiWebViewHost(
         )
     }
 
-    val hostBackgroundColor = if (isDarkTheme) Color(0xFF000000) else Color(0xFFFFFFFF)
+    val hostBackgroundColor = when {
+        isDynamicThemeActive && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S -> {
+            val scheme = if (isDarkTheme) {
+                androidx.compose.material3.dynamicDarkColorScheme(context)
+            } else {
+                androidx.compose.material3.dynamicLightColorScheme(context)
+            }
+            scheme.background
+        }
+        isDarkTheme -> Color(JETBOX_DARK_BG_COLOR)
+        else -> Color(0xFFFFFFFF)
+    }
     val density = LocalDensity.current
     val imeInsets = WindowInsets.ime
     val navInsets = WindowInsets.navigationBars
+    val statusInsets = WindowInsets.statusBars
     val navBottomPx = navInsets.getBottom(density)
+    val statusTopPx = statusInsets.getTop(density)
     val imeBottomPx = imeInsets.getBottom(density)
     val imeOnlyBottomDp = with(density) { (imeBottomPx - navBottomPx).coerceAtLeast(0).toDp() }
+    var isImeAnimating by remember { mutableStateOf(false) }
     val activeWebNavBottomDp = with(density) {
         navBottomPx / density.density
     }
 
     val activeStatusTopDp = with(density) {
-        WindowInsets.statusBars.getTop(density) / density.density
+        statusTopPx / density.density
+    }
+
+    // Live vertical pixel-checker strip states (180x1 top & bottom strips sampled via PixelCopy at WebView FPS)
+    var topEdgeStrip by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    var bottomEdgeStrip by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    val stripesEnabled = isHubReady && !isPageLoading && contentMounted && (statusTopPx > 0 || navBottomPx > 0)
+
+    androidx.compose.runtime.DisposableEffect(webView, stripesEnabled, statusTopPx, navBottomPx, imeBottomPx, isWebOverlayMenuActive) {
+        val hostActivity = context as? android.app.Activity
+        val window = hostActivity?.window
+        if (!stripesEnabled || window == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            if (!stripesEnabled) {
+                topEdgeStrip = null
+                bottomEdgeStrip = null
+            }
+            onDispose {}
+        } else {
+            val stripWidth = 180
+            val copyHandler = android.os.Handler(android.os.Looper.getMainLooper())
+            val loc = IntArray(2)
+            var disposed = false
+            var inFlight = false
+            var pendingSample = false
+            var lastSampleMs = 0L
+
+            fun scheduleSample() {
+                if (disposed) return
+                if (inFlight) {
+                    pendingSample = true
+                    return
+                }
+                val now = android.os.SystemClock.uptimeMillis()
+                val elapsed = now - lastSampleMs
+                if (elapsed < 16L) {
+                    if (!pendingSample) {
+                        pendingSample = true
+                        copyHandler.postDelayed({
+                            pendingSample = false
+                            scheduleSample()
+                        }, 16L - elapsed)
+                    }
+                    return
+                }
+                val w = webView.width
+                val h = webView.height
+                if (w < 16 || h <= statusTopPx + navBottomPx + 8 || !webView.isAttachedToWindow) return
+
+                webView.getLocationInWindow(loc)
+                val winLeft = loc[0]
+                val winTop = loc[1]
+                val needTop = statusTopPx > 0
+                val needBottom = navBottomPx > 0 && imeBottomPx <= navBottomPx && !isWebOverlayMenuActive
+                if (!needTop && !needBottom) return
+
+                inFlight = true
+                lastSampleMs = now
+
+                fun sampleBottomIfNeeded() {
+                    if (disposed || !needBottom) {
+                        inFlight = false
+                        if (pendingSample) {
+                            pendingSample = false
+                            scheduleSample()
+                        }
+                        return
+                    }
+                    val insetPadBottom = (2f * density.density).toInt().coerceAtLeast(2)
+                    val bottomSampleY = (winTop + h - navBottomPx - insetPadBottom).coerceIn(winTop + 1, winTop + h - 2)
+                    val bottomRect = android.graphics.Rect(winLeft, bottomSampleY, winLeft + w, bottomSampleY + 1)
+                    val bmpBottom = Bitmap.createBitmap(stripWidth, 1, Bitmap.Config.ARGB_8888)
+                    try {
+                        android.view.PixelCopy.request(window, bottomRect, bmpBottom, { copyResult ->
+                            if (!disposed && copyResult == android.view.PixelCopy.SUCCESS) {
+                                bottomEdgeStrip = bmpBottom.asImageBitmap()
+                            } else {
+                                bmpBottom.recycle()
+                            }
+                            inFlight = false
+                            if (!disposed && pendingSample) {
+                                pendingSample = false
+                                copyHandler.post(::scheduleSample)
+                            }
+                        }, copyHandler)
+                    } catch (_: Exception) {
+                        bmpBottom.recycle()
+                        inFlight = false
+                    }
+                }
+
+                if (needTop) {
+                    val insetPadTop = (6f * density.density).toInt().coerceAtLeast(4)
+                    val topSampleY = (winTop + statusTopPx + insetPadTop).coerceIn(winTop + 1, winTop + h - 2)
+                    val topRect = android.graphics.Rect(winLeft, topSampleY, winLeft + w, topSampleY + 1)
+                    val bmpTop = Bitmap.createBitmap(stripWidth, 1, Bitmap.Config.ARGB_8888)
+                    try {
+                        android.view.PixelCopy.request(window, topRect, bmpTop, { copyResult ->
+                            if (!disposed && copyResult == android.view.PixelCopy.SUCCESS) {
+                                topEdgeStrip = bmpTop.asImageBitmap()
+                            } else {
+                                bmpTop.recycle()
+                            }
+                            sampleBottomIfNeeded()
+                        }, copyHandler)
+                    } catch (_: Exception) {
+                        bmpTop.recycle()
+                        sampleBottomIfNeeded()
+                    }
+                } else {
+                    sampleBottomIfNeeded()
+                }
+            }
+
+            val drawListener = android.view.ViewTreeObserver.OnDrawListener {
+                if (!disposed) {
+                    pendingSample = true
+                    webView.postOnAnimation {
+                        if (!disposed && !inFlight) {
+                            pendingSample = false
+                            scheduleSample()
+                        }
+                    }
+                }
+            }
+            webView.viewTreeObserver.addOnDrawListener(drawListener)
+            webView.post { scheduleSample() }
+            val periodicRefresh = object : Runnable {
+                override fun run() {
+                    if (disposed) return
+                    scheduleSample()
+                    copyHandler.postDelayed(this, 180L)
+                }
+            }
+            copyHandler.postDelayed(periodicRefresh, 120L)
+
+            onDispose {
+                disposed = true
+                copyHandler.removeCallbacksAndMessages(null)
+                runCatching {
+                    if (webView.viewTreeObserver.isAlive) {
+                        webView.viewTreeObserver.removeOnDrawListener(drawListener)
+                    }
+                }
+            }
+        }
+    }
+
+    androidx.compose.runtime.DisposableEffect(webView, density) {
+        val cb = object : androidx.core.view.WindowInsetsAnimationCompat.Callback(
+            DISPATCH_MODE_CONTINUE_ON_SUBTREE
+        ) {
+            override fun onPrepare(animation: androidx.core.view.WindowInsetsAnimationCompat) {
+                if ((animation.typeMask and androidx.core.view.WindowInsetsCompat.Type.ime()) != 0) {
+                    isImeAnimating = true
+                }
+            }
+
+            override fun onStart(
+                animation: androidx.core.view.WindowInsetsAnimationCompat,
+                bounds: androidx.core.view.WindowInsetsAnimationCompat.BoundsCompat
+            ): androidx.core.view.WindowInsetsAnimationCompat.BoundsCompat {
+                if ((animation.typeMask and androidx.core.view.WindowInsetsCompat.Type.ime()) != 0) {
+                    val rootInsets = androidx.core.view.ViewCompat.getRootWindowInsets(webView)
+                    val targetImePx = rootInsets?.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime())?.bottom ?: 0
+                    val navPx = rootInsets?.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
+                    val targetDp = ((targetImePx - navPx).coerceAtLeast(0)) / density.density
+                    val durMs = animation.durationMillis.coerceIn(140L, 420L)
+                    webView.evaluateJavascript("window.__agyAnimateImeStart?.($targetDp, $durMs);", null)
+                }
+                return bounds
+            }
+
+            override fun onProgress(
+                insets: androidx.core.view.WindowInsetsCompat,
+                runningAnimations: MutableList<androidx.core.view.WindowInsetsAnimationCompat>
+            ): androidx.core.view.WindowInsetsCompat {
+                return insets
+            }
+
+            override fun onEnd(animation: androidx.core.view.WindowInsetsAnimationCompat) {
+                if ((animation.typeMask and androidx.core.view.WindowInsetsCompat.Type.ime()) != 0) {
+                    isImeAnimating = false
+                    val rootInsets = androidx.core.view.ViewCompat.getRootWindowInsets(webView)
+                    val imePx = rootInsets?.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime())?.bottom ?: 0
+                    val navPx = rootInsets?.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
+                    val dp = ((imePx - navPx).coerceAtLeast(0)) / density.density
+                    webView.evaluateJavascript("window.__agyOnImeSettled?.($dp);", null)
+                }
+            }
+        }
+        androidx.core.view.ViewCompat.setWindowInsetsAnimationCallback(webView, cb)
+        onDispose {
+            androidx.core.view.ViewCompat.setWindowInsetsAnimationCallback(webView, null)
+        }
+    }
+
+    androidx.compose.runtime.LaunchedEffect(imeOnlyBottomDp, isImeAnimating, webView) {
+        if (!isImeAnimating) {
+            webView.evaluateJavascript("window.__agyOnImeSettled?.(${imeOnlyBottomDp.value});", null)
+        }
     }
 
     androidx.compose.runtime.LaunchedEffect(activeWebNavBottomDp, activeStatusTopDp, isGitLinked, webView, isPageLoading) {
@@ -1629,7 +2028,6 @@ fun JetskiWebViewHost(
             modifier = modifier
                 .fillMaxSize()
                 .background(hostBackgroundColor)
-                .padding(bottom = imeOnlyBottomDp)
         ) {
             Box(
                 modifier = Modifier
@@ -1674,7 +2072,6 @@ fun JetskiWebViewHost(
         modifier = modifier
             .fillMaxSize()
             .background(hostBackgroundColor)
-            .padding(bottom = imeOnlyBottomDp)
     ) {
         // Main WebView + Loading / Error Overlay
         Box(
@@ -1714,6 +2111,45 @@ fun JetskiWebViewHost(
                     },
                     modifier = Modifier.fillMaxSize()
                 )
+                if (stripesEnabled && (topEdgeStrip != null || bottomEdgeStrip != null || isWebOverlayMenuActive)) {
+                    androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+                        val w = size.width.toInt().coerceAtLeast(1)
+                        val h = size.height.toInt().coerceAtLeast(1)
+                        if (statusTopPx > 0) {
+                            topEdgeStrip?.let { strip ->
+                                drawImage(
+                                    image = strip,
+                                    srcOffset = androidx.compose.ui.unit.IntOffset.Zero,
+                                    srcSize = androidx.compose.ui.unit.IntSize(strip.width, 1),
+                                    dstOffset = androidx.compose.ui.unit.IntOffset.Zero,
+                                    dstSize = androidx.compose.ui.unit.IntSize(w, statusTopPx.coerceAtMost(h)),
+                                    filterQuality = androidx.compose.ui.graphics.FilterQuality.None
+                                )
+                            }
+                        }
+                        if (navBottomPx > 0 && imeBottomPx <= navBottomPx) {
+                            val barH = navBottomPx.coerceAtMost(h)
+                            if (isWebOverlayMenuActive) {
+                                drawRect(
+                                    color = if (isDarkTheme) Color(0xFF131317) else hostBackgroundColor,
+                                    topLeft = androidx.compose.ui.geometry.Offset(0f, (h - barH).coerceAtLeast(0).toFloat()),
+                                    size = androidx.compose.ui.geometry.Size(w.toFloat(), barH.toFloat())
+                                )
+                            } else {
+                                bottomEdgeStrip?.let { strip ->
+                                    drawImage(
+                                        image = strip,
+                                        srcOffset = androidx.compose.ui.unit.IntOffset.Zero,
+                                        srcSize = androidx.compose.ui.unit.IntSize(strip.width, 1),
+                                        dstOffset = androidx.compose.ui.unit.IntOffset(0, (h - barH).coerceAtLeast(0)),
+                                        dstSize = androidx.compose.ui.unit.IntSize(w, barH),
+                                        filterQuality = androidx.compose.ui.graphics.FilterQuality.None
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 if (layoutEmulation == "Foldable" && !isFoldedPreview) {
                     Box(
                         modifier = Modifier
@@ -1784,7 +2220,7 @@ fun JetskiWebViewHost(
                     is LocalBackendLifecycleManager.LocalBackendState.Provisioning -> {
                         val p = s.percent.coerceIn(1, 99)
                         val msg = if (s.message.isNotBlank()) s.message else "Preparing workspace..."
-                        val sub = if (s.stage.isNotBlank()) "Setup â€¢ ${s.stage}" else "Extracting and verifying backend..."
+                        val sub = if (s.stage.isNotBlank()) "Setup \u2022 ${s.stage}" else "Extracting and verifying backend..."
                         Triple(p, msg, sub)
                     }
                     is LocalBackendLifecycleManager.LocalBackendState.Starting -> {
@@ -1824,19 +2260,25 @@ fun JetskiWebViewHost(
                         .fillMaxSize()
                         .background(Color(0xFF000000))
                 ) {
+                    DecemberHolidayOverlay(modifier = Modifier.fillMaxSize())
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
                             .align(Alignment.Center)
                             .padding(horizontal = 32.dp)
                     ) {
+                        val splashLogoRes = if (isDecemberHolidaySeason()) {
+                            dev.agentic.workspace.R.mipmap.ic_launcher_holiday_foreground
+                        } else {
+                            dev.agentic.workspace.R.mipmap.ic_launcher_foreground
+                        }
                         androidx.compose.foundation.Image(
-                            painter = androidx.compose.ui.res.painterResource(id = dev.agentic.workspace.R.mipmap.ic_launcher_foreground),
+                            painter = androidx.compose.ui.res.painterResource(id = splashLogoRes),
                             contentDescription = "Antigravity Logo",
                             contentScale = androidx.compose.ui.layout.ContentScale.Fit,
                             modifier = Modifier
                                 .size(64.dp)
-                                .scale(1.62f)
+                                .scale(1.45f)
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
@@ -1867,7 +2309,7 @@ fun JetskiWebViewHost(
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(
-                            text = "$displayPercent% â€¢ Estimated wait: ~$estSec sec",
+                            text = "$displayPercent% \u2022 Estimated wait: ~$estSec sec",
                             style = androidx.compose.material3.MaterialTheme.typography.labelMedium.copy(
                                 fontFamily = googleSans.medium
                             ),
@@ -1937,7 +2379,7 @@ fun JetskiWebViewHost(
                         )
                         Spacer(modifier = Modifier.height(16.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Button(
+                            dev.agentic.core.designsystem.FluidGlassButton(
                                 onClick = {
                                     loadErrorDescription = null
                                     if (remoteHostUrl == null && !requestInterceptor.isHubConnected() && backendLifecycleManager != null) {
@@ -1947,11 +2389,18 @@ fun JetskiWebViewHost(
                                     } else {
                                         webViewRef?.loadUrl(targetUrl)
                                     }
-                                }
+                                },
+                                material = dev.agentic.core.designsystem.FluidGlassMaterial.Tinted,
+                                tintColor = Color(0xFF4285F4),
+                                contentColor = Color.White
                             ) {
                                 Text("Retry")
                             }
-                            OutlinedButton(onClick = onSwitchToFallbackMode) {
+                            dev.agentic.core.designsystem.FluidGlassButton(
+                                onClick = onSwitchToFallbackMode,
+                                material = dev.agentic.core.designsystem.FluidGlassMaterial.Clear,
+                                contentColor = Color(0xFFCCCCCC)
+                            ) {
                                 Text("Switch to Native Fallback")
                             }
                         }

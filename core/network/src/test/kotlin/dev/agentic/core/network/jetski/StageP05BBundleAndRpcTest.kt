@@ -421,9 +421,12 @@ class StageP05BBundleAndRpcTest {
 
     @Test
     fun `version comparison detects outdated builds before 2_38_0`() {
-        assertTrue(dev.agentic.core.network.hub.BackendProvisioningManager.isVersionAtLeast("2.38.0"))
-        assertTrue(dev.agentic.core.network.hub.BackendProvisioningManager.isVersionAtLeast("2.38.0-4725664708952064"))
-        assertTrue(dev.agentic.core.network.hub.BackendProvisioningManager.isVersionAtLeast("2.39.0"))
+        assertTrue(dev.agentic.core.network.hub.BackendProvisioningManager.isVersionAtLeast("2.40.0"))
+        assertTrue(dev.agentic.core.network.hub.BackendProvisioningManager.isVersionAtLeast("2.40.0-5902526466359296"))
+        assertTrue(dev.agentic.core.network.hub.BackendProvisioningManager.isVersionAtLeast("2.39.0", "2.39.0"))
+        assertTrue(dev.agentic.core.network.hub.BackendProvisioningManager.isVersionAtLeast("2.38.0", "2.38.0"))
+        assertFalse(dev.agentic.core.network.hub.BackendProvisioningManager.isVersionAtLeast("2.39.0"))
+        assertFalse(dev.agentic.core.network.hub.BackendProvisioningManager.isVersionAtLeast("2.38.0"))
         assertFalse(dev.agentic.core.network.hub.BackendProvisioningManager.isVersionAtLeast("2.36.0"))
         assertFalse(dev.agentic.core.network.hub.BackendProvisioningManager.isVersionAtLeast("2.35.2"))
         assertFalse(dev.agentic.core.network.hub.BackendProvisioningManager.isVersionAtLeast("2.32.1"))
@@ -485,7 +488,7 @@ class StageP05BBundleAndRpcTest {
             assertTrue("chevron should include data-agy-submenu-arrow", patched.contains("""{"data-agy-submenu-arrow":"1""""))
             assertTrue("orchestratorModel gate should be visible", patched.contains("""yae={feature:{visible:!0},applyAll:[{runtimeGating:{customFlag:"enable-orchestrator-model-selection"}"""))
             assertTrue("avatarSpacer should be disabled on mobile", patched.contains("avatarSpacer:{feature:!1}"))
-            assertTrue("appVersion should be overridden to 1.3.0", patched.contains("""appVersion:"1.3.0""""))
+            assertTrue("appVersion should be overridden to 1.4.0", patched.contains("""appVersion:"1.4.0""""))
             assertTrue("zoom menu item should be hidden in CSS", servedHtml.contains("""[data-testid="app-logo-menu-zoom-trigger"]"""))
             assertTrue("window controls reserve should be hidden in CSS", servedHtml.contains("""[data-testid="window-controls-reserve"]"""))
             assertTrue("Android back handler should be injected", servedHtml.contains("__agyHandleAndroidBack"))

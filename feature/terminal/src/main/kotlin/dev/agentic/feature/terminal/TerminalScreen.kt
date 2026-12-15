@@ -137,7 +137,7 @@ fun TerminalScreen(
 
     val terminalLines = remember {
         mutableStateListOf(
-            TerminalLine(LineType.INFO, "Agentic Mobile Terminal v1.3.0"),
+            TerminalLine(LineType.INFO, "Agentic Mobile Terminal v1.4.0"),
             TerminalLine(LineType.INFO, "Target: Android Sandboxed Environment"),
             TerminalLine(LineType.INFO, "Mode: " + if (isHostConnected) "Remote Workspace Host PTY" else "Device Standalone (Sandboxed SPI)"),
             TerminalLine(LineType.OUTPUT, "Ready. Type 'help', 'status', 'ls', or 'git' for supported commands.")

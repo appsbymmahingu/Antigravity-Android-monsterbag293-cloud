@@ -67,16 +67,40 @@ jobs:
           cp "$APK_SRC" "$APK_DST"
           SHA=$(sha256sum "$APK_DST" | awk '{print $1}')
           BYTES=$(stat -c%s "$APK_DST")
+          BODY_SRC="Updates/RELEASE_${TAG}.md"
+          BODY_DST="dist/RELEASE_BODY.md"
+          TAG="$TAG" APK_NAME="antigravity-${TAG}-release.apk" SHA="$SHA" BYTES="$BYTES" BODY_SRC="$BODY_SRC" BODY_DST="$BODY_DST" python3 - <<'PY'
+          import os, re
+          tag = os.environ["TAG"]
+          apk_name = os.environ["APK_NAME"]
+          sha = os.environ["SHA"]
+          bytes_val = int(os.environ["BYTES"])
+          mb_val = bytes_val / (1024 * 1024)
+          src = os.environ["BODY_SRC"]
+          dst = os.environ["BODY_DST"]
+          if os.path.exists(src):
+              text = open(src, "r", encoding="utf-8").read()
+          else:
+              text = f"# Antigravity for Android — {tag}\n\n"
+          text, n_art = re.subn(r"^\*\*Release Artifact:\*\*.*$", f"**Release Artifact:** `{apk_name}`  ", text, flags=re.M)
+          text, n_sz = re.subn(r"^\*\*Size:\*\*.*$", f"**Size:** `{bytes_val:,}` bytes (~{mb_val:.2f} MB)  ", text, flags=re.M)
+          text, n_sha = re.subn(r"^\*\*SHA-256:\*\*.*$", f"**SHA-256:** `{sha}`", text, flags=re.M)
+          if n_sha == 0:
+              text = text.rstrip() + f"\n\n**Release Artifact:** `{apk_name}`  \n**Size:** `{bytes_val:,}` bytes (~{mb_val:.2f} MB)  \n**SHA-256:** `{sha}`\n"
+          with open(dst, "w", encoding="utf-8") as f:
+              f.write(text)
+          PY
           echo "path=${APK_DST}" >> "$GITHUB_OUTPUT"
           echo "sha256=${SHA}" >> "$GITHUB_OUTPUT"
           echo "bytes=${BYTES}" >> "$GITHUB_OUTPUT"
+          echo "body_path=${BODY_DST}" >> "$GITHUB_OUTPUT"
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.tag.outputs.value }}
           name: "Antigravity for Android ${{ steps.tag.outputs.value }}"
-          body_path: Updates/RELEASE_${{ steps.tag.outputs.value }}.md
+          body_path: ${{ steps.artifact.outputs.body_path }}
           prerelease: false
           files: |
             ${{ steps.artifact.outputs.path }}

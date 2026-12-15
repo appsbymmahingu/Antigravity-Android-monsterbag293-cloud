@@ -184,7 +184,7 @@ private suspend fun fetchGitAccountProfile(token: String, provider: GitAuthProvi
                     connectTimeout = 8000
                     readTimeout = 8000
                     setRequestProperty("PRIVATE-TOKEN", token)
-                    setRequestProperty("User-Agent", "Antigravity-Android/1.3.0")
+                    setRequestProperty("User-Agent", "Antigravity-Android/1.4.0")
                 }
                 if (conn.responseCode in 200..299) {
                     val body = conn.inputStream.bufferedReader().readText()
@@ -200,7 +200,7 @@ private suspend fun fetchGitAccountProfile(token: String, provider: GitAuthProvi
                     readTimeout = 8000
                     setRequestProperty("Authorization", "Bearer $token")
                     setRequestProperty("Accept", "application/vnd.github+json")
-                    setRequestProperty("User-Agent", "Antigravity-Android/1.3.0")
+                    setRequestProperty("User-Agent", "Antigravity-Android/1.4.0")
                 }
                 if (conn.responseCode in 200..299) {
                     val body = conn.inputStream.bufferedReader().readText()
@@ -217,7 +217,7 @@ private suspend fun fetchGitAccountProfile(token: String, provider: GitAuthProvi
                                 readTimeout = 8000
                                 setRequestProperty("Authorization", "Bearer $token")
                                 setRequestProperty("Accept", "application/vnd.github+json")
-                                setRequestProperty("User-Agent", "Antigravity-Android/1.3.0")
+                                setRequestProperty("User-Agent", "Antigravity-Android/1.4.0")
                             }
                             if (emailConn.responseCode in 200..299) {
                                 val arr = JSONArray(emailConn.inputStream.bufferedReader().readText())

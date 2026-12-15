@@ -122,12 +122,18 @@ fun rememberGoogleSansFamilies(): GoogleSansFamilies {
 }
 
 val ANTIGRAVITY_LOADING_TIPS: List<String> = listOf(
-    "Tip: Hold the Settings button in the sidebar for 10 seconds to access extra Host Settings.",
+    "Tip: Tap the sliders button next to Settings in the sidebar anytime to open Android Host Settings.",
+    "Tip: Enable Liquid Glass Mode in Appearance or Host Settings for translucent switches and fluid buttons.",
+    "Tip: Turn on Default Device Theme in Appearance to match Android Material You colors in Light or Dark mode.",
     "Tip: Rotate your phone to landscape anytime to switch into multi-column Tablet workspace mode.",
-    "Tip: Tap the snow ridge right above the chat bar whenever you want to hide the snow effect.",
-    "Tip: Swipe on the right backdrop gap of an open sidebar to dismiss it smoothly.",
-    "Tip: Large chats load newest messages first — scroll up to stream older history progressively.",
-    "Tip: Launch any local dev server and view it side-by-side using Split Web Preview in Host Settings."
+    "Tip: Swipe on the right backdrop gap of an open sidebar to dismiss it cleanly.",
+    "Tip: Large chats stream newest messages first — scroll upward to load earlier history smoothly.",
+    "Tip: Use the + folder icon in the sidebar header anytime to open or create a local project workspace.",
+    "Tip: Pinch-to-zoom on diagrams, charts, or generated images inside conversations to inspect details.",
+    "Tip: Add API keys directly inside Antigravity Settings starting from 2.39.0+.",
+    "Tip: Pin the real coloured Antigravity home shortcut from Host Settings -> Add Shortcut.",
+    "Tip: Launch a local dev server and inspect it side-by-side with Split Web Preview in Host Settings.",
+    "Tip: Pull down from the top of the conversation list or chat to refresh streams manually."
 )
 
 @Composable
@@ -135,14 +141,21 @@ fun CyclingLoadingTip(
     fontFamily: FontFamily,
     modifier: Modifier = Modifier,
     tips: List<String> = ANTIGRAVITY_LOADING_TIPS,
-    intervalMs: Long = 4500L
+    intervalMs: Long = 4200L
 ) {
-    var tipIndex by remember { mutableIntStateOf(0) }
-    LaunchedEffect(tips.size) {
-        if (tips.size <= 1) return@LaunchedEffect
+    val randomizedTips = remember(tips) { tips.shuffled() }
+    var tipIndex by remember(randomizedTips) {
+        mutableIntStateOf(if (randomizedTips.isEmpty()) 0 else kotlin.random.Random.nextInt(randomizedTips.size))
+    }
+    LaunchedEffect(randomizedTips) {
+        if (randomizedTips.size <= 1) return@LaunchedEffect
         while (true) {
             delay(intervalMs)
-            tipIndex = (tipIndex + 1) % tips.size
+            var nextIdx = kotlin.random.Random.nextInt(randomizedTips.size)
+            if (nextIdx == tipIndex) {
+                nextIdx = (tipIndex + 1) % randomizedTips.size
+            }
+            tipIndex = nextIdx
         }
     }
 
@@ -173,7 +186,7 @@ fun CyclingLoadingTip(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = tips[idx],
+                    text = randomizedTips.getOrElse(idx) { "" },
                     style = MaterialTheme.typography.bodySmall.copy(
                         fontFamily = fontFamily,
                         fontSize = 12.sp,

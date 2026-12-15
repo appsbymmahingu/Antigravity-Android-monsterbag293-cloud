@@ -2,50 +2,94 @@ package dev.agentic.workspace.ui
 
 import android.content.Context
 import android.content.Intent
-import androidx.compose.foundation.BorderStroke
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.SystemUpdateAlt
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.core.content.FileProvider
+import dev.agentic.core.designsystem.AntigravityModalDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
+
+enum class ReleaseChannel(val prefValue: String, val label: String) {
+    STABLE("stable", "Stable"),
+    NIGHTLY("nightly", "Nightly");
+
+    companion object {
+        fun fromPref(value: String?): ReleaseChannel =
+            entries.firstOrNull { it.prefValue.equals(value, ignoreCase = true) } ?: STABLE
+    }
+}
 
 data class GitHubReleaseUpdate(
+    val buildId: String,
+    val channel: ReleaseChannel,
     val tagName: String,
     val title: String,
     val body: String,
     val apkUrl: String,
     val apkName: String,
-    val sizeBytes: Long
+    val sizeBytes: Long,
+    val sha256: String? = null,
+    val commitSha: String? = null,
+    val versionCode: Int? = null
 )
 
 object AppReleaseUpdater {
     private const val LATEST_RELEASE_API =
         "https://api.github.com/repos/monsterbag293-cloud/Antigravity-Android/releases/latest"
+    private const val NIGHTLY_METADATA_URL =
+        "https://github.com/monsterbag293-cloud/Antigravity-Android/releases/download/nightly/nightly.json"
+    private const val PREF_FILE = "host_settings"
+    private const val KEY_SKIPPED_BUILD_ID = "skipped_update_build_id"
+
+    fun getSkippedBuildId(context: Context): String? =
+        context.getSharedPreferences(PREF_FILE, Context.MODE_PRIVATE)
+            .getString(KEY_SKIPPED_BUILD_ID, null)
+            ?.takeIf { it.isNotBlank() }
+
+    fun skipBuild(context: Context, buildId: String) {
+        context.getSharedPreferences(PREF_FILE, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_SKIPPED_BUILD_ID, buildId)
+            .apply()
+    }
+
+    suspend fun checkForUpdate(
+        context: Context,
+        channel: ReleaseChannel,
+        overrideCurrentVersion: String? = null,
+        ignoreSkipped: Boolean = false
+    ): GitHubReleaseUpdate? {
+        val update = when (channel) {
+            ReleaseChannel.STABLE -> checkForLatestStableRelease(context, overrideCurrentVersion)
+            ReleaseChannel.NIGHTLY -> checkForLatestNightlyRelease(context, overrideCurrentVersion)
+        } ?: return null
+
+        if (!ignoreSkipped && getSkippedBuildId(context) == update.buildId) {
+            return null
+        }
+        return update
+    }
 
     suspend fun checkForLatestStableRelease(
         context: Context,
@@ -68,7 +112,6 @@ object AppReleaseUpdater {
             val payload = conn.inputStream.bufferedReader().use { it.readText() }
             val json = JSONObject(payload)
 
-            // Explicitly ignore drafts and pre-releases (nightly builds use pre-releases)
             if (json.optBoolean("draft", false) || json.optBoolean("prerelease", false)) {
                 return@runCatching null
             }
@@ -95,13 +138,81 @@ object AppReleaseUpdater {
             }
             if (apkUrl.isBlank()) return@runCatching null
 
+            val body = json.optString("body", "").trim()
+            val sha256 = Regex("(?i)sha-?256[^0-9a-f]*([0-9a-f]{64})")
+                .find(body)
+                ?.groupValues
+                ?.getOrNull(1)
+                ?.lowercase()
+
             GitHubReleaseUpdate(
+                buildId = "stable:$tag",
+                channel = ReleaseChannel.STABLE,
                 tagName = tag,
                 title = json.optString("name", tag).ifBlank { tag },
-                body = json.optString("body", "").trim(),
+                body = body,
                 apkUrl = apkUrl,
                 apkName = apkName.ifBlank { "antigravity-$tag.apk" },
-                sizeBytes = sizeBytes
+                sizeBytes = sizeBytes,
+                sha256 = sha256
+            )
+        }.getOrNull()
+    }
+
+    suspend fun checkForLatestNightlyRelease(
+        context: Context,
+        overrideCurrentVersion: String? = null
+    ): GitHubReleaseUpdate? = withContext(Dispatchers.IO) {
+        runCatching {
+            val pkgInfo = context.packageManager.getPackageInfo(context.packageName, 0)
+            val currentVersionName = overrideCurrentVersion?.takeIf { it.isNotBlank() }
+                ?: pkgInfo.versionName.orEmpty()
+            val currentVersionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                pkgInfo.longVersionCode.toInt()
+            } else {
+                @Suppress("DEPRECATION")
+                pkgInfo.versionCode
+            }
+
+            val conn = (URL(NIGHTLY_METADATA_URL).openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = true
+                requestMethod = "GET"
+                connectTimeout = 8000
+                readTimeout = 8000
+                setRequestProperty("User-Agent", "Antigravity-Android/$currentVersionName")
+            }
+            if (conn.responseCode !in 200..299) return@runCatching null
+            val payload = conn.inputStream.bufferedReader().use { it.readText() }
+            val json = JSONObject(payload)
+
+            val commitSha = json.optString("commitSha", "").trim()
+            val shortSha = json.optString("shortSha", commitSha.take(7)).trim()
+            val remoteVersionCode = json.optInt("versionCode", 0)
+            val remoteVersionName = json.optString("versionName", "nightly").trim()
+            val sha256 = json.optString("sha256", "").trim().lowercase().takeIf { it.length == 64 }
+            val apkUrl = json.optString("apkUrl", "").trim()
+            val apkName = json.optString("apkName", "antigravity-nightly-$shortSha.apk").trim()
+            val sizeBytes = json.optLong("sizeBytes", 0L)
+            val builtAt = json.optString("builtAt", "").trim()
+
+            if (!apkUrl.startsWith("https://") || commitSha.isBlank()) return@runCatching null
+            if (overrideCurrentVersion == null && remoteVersionCode > 0 && remoteVersionCode < currentVersionCode) {
+                return@runCatching null
+            }
+
+            val label = if (shortSha.isNotBlank()) "Nightly · $shortSha" else "Nightly"
+            GitHubReleaseUpdate(
+                buildId = "nightly:$commitSha",
+                channel = ReleaseChannel.NIGHTLY,
+                tagName = label,
+                title = "$remoteVersionName ($shortSha)",
+                body = if (builtAt.isNotBlank()) "Built at $builtAt" else "Automated nightly build",
+                apkUrl = apkUrl,
+                apkName = apkName,
+                sizeBytes = sizeBytes,
+                sha256 = sha256,
+                commitSha = commitSha,
+                versionCode = remoteVersionCode
             )
         }.getOrNull()
     }
@@ -129,6 +240,7 @@ object AppReleaseUpdater {
                 throw IllegalStateException("Download failed (HTTP ${conn.responseCode})")
             }
 
+            val digest = MessageDigest.getInstance("SHA-256")
             val total = conn.contentLengthLong.takeIf { it > 0 } ?: update.sizeBytes
             var downloaded = 0L
             conn.inputStream.use { input ->
@@ -138,6 +250,7 @@ object AppReleaseUpdater {
                         val read = input.read(buf)
                         if (read <= 0) break
                         out.write(buf, 0, read)
+                        digest.update(buf, 0, read)
                         downloaded += read
                         if (total > 0) {
                             onProgress(((downloaded * 100L) / total).toInt().coerceIn(0, 100))
@@ -145,7 +258,32 @@ object AppReleaseUpdater {
                     }
                 }
             }
+
+            val expectedSha = update.sha256?.lowercase()
+            if (!expectedSha.isNullOrBlank()) {
+                val actualSha = digest.digest().joinToString("") { "%02x".format(it) }
+                if (actualSha != expectedSha) {
+                    runCatching { destFile.delete() }
+                    throw IllegalStateException("SHA-256 verification failed. Update aborted.")
+                }
+            }
+
             onProgress(100)
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                !context.packageManager.canRequestPackageInstalls()
+            ) {
+                withContext(Dispatchers.Main) {
+                    val permIntent = Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:${context.packageName}")
+                    ).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(permIntent)
+                }
+                throw IllegalStateException("Allow 'Install unknown apps' in Android Settings, then tap Update again.")
+            }
 
             val apkUri = FileProvider.getUriForFile(
                 context,
@@ -189,94 +327,56 @@ fun AppUpdateAvailableDialog(
     downloadProgress: Int,
     errorMessage: String?,
     onUpdateLater: () -> Unit,
+    onSkipBuild: () -> Unit,
     onUpdateNow: () -> Unit
 ) {
-    Dialog(onDismissRequest = { if (!isDownloading) onUpdateLater() }) {
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = Color(0xFF191919),
-            border = BorderStroke(1.dp, Color(0xFF4285F4).copy(alpha = 0.6f))
-        ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "Update Available",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color.White
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = Color(0xFF4285F4).copy(alpha = 0.18f),
-                        border = BorderStroke(1.dp, Color(0xFF4285F4).copy(alpha = 0.45f))
-                    ) {
-                        Text(
-                            text = update.tagName,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color(0xFF8AB4F8),
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                    }
-                }
-                Text(
-                    text = "A new Antigravity Mobile release (${update.title}) is ready on GitHub. Update directly without leaving the app.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color(0xFFCCCCCC)
+    val colorScheme = MaterialTheme.colorScheme
+    val channelSummary = if (update.channel == ReleaseChannel.NIGHTLY) {
+        "A new Nightly build (${update.title}) is available with SHA-256 verification."
+    } else {
+        "A new Antigravity Mobile release (${update.title}) is ready on GitHub."
+    }
+
+    AntigravityModalDialog(
+        title = "Update Available",
+        message = channelSummary,
+        icon = Icons.Default.SystemUpdateAlt,
+        badgeText = update.tagName,
+        primaryButtonText = if (isDownloading) "Downloading..." else "Update",
+        onPrimaryClick = onUpdateNow,
+        dismissButtonText = "Later",
+        onDismissClick = onUpdateLater,
+        tertiaryButtonText = "Skip this build",
+        onTertiaryClick = onSkipBuild,
+        primaryEnabled = !isDownloading,
+        dismissEnabled = !isDownloading,
+        dismissOnBackPressAndOutside = !isDownloading
+    ) {
+        if (isDownloading) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Spacer(modifier = Modifier.height(2.dp))
+                LinearProgressIndicator(
+                    progress = { (downloadProgress.coerceIn(0, 100)) / 100f },
+                    color = colorScheme.primary,
+                    trackColor = colorScheme.surfaceVariant,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(50))
                 )
-                if (isDownloading) {
-                    Spacer(modifier = Modifier.height(2.dp))
-                    LinearProgressIndicator(
-                        progress = { (downloadProgress.coerceIn(0, 100)) / 100f },
-                        color = Color(0xFF4285F4),
-                        trackColor = Color(0xFF2B2B2B),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Text(
-                        text = "Downloading APK... $downloadProgress%",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFF9AA0A6)
-                    )
-                }
-                if (!errorMessage.isNullOrBlank()) {
-                    Text(
-                        text = errorMessage,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFFF28B82)
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = onUpdateLater,
-                        enabled = !isDownloading,
-                        border = BorderStroke(1.dp, Color(0xFF333333)),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Update Later", color = Color(0xFFCCCCCC))
-                    }
-                    Button(
-                        onClick = onUpdateNow,
-                        enabled = !isDownloading,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF4285F4),
-                            contentColor = Color.White
-                        ),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(if (isDownloading) "Downloading..." else "Update")
-                    }
-                }
+                Text(
+                    text = "Downloading & verifying APK... $downloadProgress%",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colorScheme.onSurface.copy(alpha = 0.65f)
+                )
             }
+        }
+        if (!errorMessage.isNullOrBlank()) {
+            Text(
+                text = errorMessage,
+                style = MaterialTheme.typography.bodySmall,
+                color = colorScheme.error
+            )
         }
     }
 }
