@@ -6,10 +6,9 @@ const HANDOFF_LABEL = 'Need Human Review';
 const LABEL_COLORS = {
   bug: 'D73A4A',
   enhancement: 'A2EEEF',
-  duplicate: 'CFD3D7',
+  duplicate: '6E7681',
   'known-issue': '7057FF',
   'needs-info': 'FBCA04',
-  'needs review': 'FBCA04',
   question: 'D876E3',
   [HANDOFF_LABEL]: 'B60205',
   'area:navigation': '1D76DB',
@@ -159,6 +158,12 @@ async function callGemini(prompt) {
 }
 
 async function main() {
+  if (process.env.SYNC_ALL_LABELS === 'true') {
+    await ensureLabelColors(Object.keys(LABEL_COLORS));
+    console.log('Synced all label colors.');
+    if (!process.env.ISSUE_NUMBER?.trim()) return;
+  }
+
   const issueNumber = process.env.ISSUE_NUMBER;
   if (!issueNumber) throw new Error('ISSUE_NUMBER is required');
 

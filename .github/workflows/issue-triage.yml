@@ -5,11 +5,16 @@ on:
     types: [opened, edited, reopened]
   issue_comment:
     types: [created]
+  push:
+    branches: [main]
+    paths:
+      - ".github/scripts/issue-triage.mjs"
+      - ".github/workflows/issue-triage.yml"
   workflow_dispatch:
     inputs:
       issue_number:
-        description: "Issue number to triage"
-        required: true
+        description: "Issue number to triage (leave blank to sync label colors)"
+        required: false
         type: string
 
 permissions:
@@ -41,4 +46,5 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
           ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue_number }}
+          SYNC_ALL_LABELS: ${{ github.event_name == 'push' || inputs.issue_number == '' }}
         run: node .github/scripts/issue-triage.mjs
