@@ -420,11 +420,13 @@ class StageP05BBundleAndRpcTest {
     }
 
     @Test
-    fun `version comparison detects outdated builds before 2_38_0`() {
-        assertTrue(dev.agentic.core.network.hub.BackendProvisioningManager.isVersionAtLeast("2.40.0"))
-        assertTrue(dev.agentic.core.network.hub.BackendProvisioningManager.isVersionAtLeast("2.40.0-5902526466359296"))
+    fun `version comparison detects outdated builds before 2_41_1`() {
+        assertTrue(dev.agentic.core.network.hub.BackendProvisioningManager.isVersionAtLeast("2.41.1"))
+        assertTrue(dev.agentic.core.network.hub.BackendProvisioningManager.isVersionAtLeast("2.41.1-6030960702128128"))
+        assertTrue(dev.agentic.core.network.hub.BackendProvisioningManager.isVersionAtLeast("2.40.0", "2.40.0"))
         assertTrue(dev.agentic.core.network.hub.BackendProvisioningManager.isVersionAtLeast("2.39.0", "2.39.0"))
         assertTrue(dev.agentic.core.network.hub.BackendProvisioningManager.isVersionAtLeast("2.38.0", "2.38.0"))
+        assertFalse(dev.agentic.core.network.hub.BackendProvisioningManager.isVersionAtLeast("2.40.0"))
         assertFalse(dev.agentic.core.network.hub.BackendProvisioningManager.isVersionAtLeast("2.39.0"))
         assertFalse(dev.agentic.core.network.hub.BackendProvisioningManager.isVersionAtLeast("2.38.0"))
         assertFalse(dev.agentic.core.network.hub.BackendProvisioningManager.isVersionAtLeast("2.36.0"))

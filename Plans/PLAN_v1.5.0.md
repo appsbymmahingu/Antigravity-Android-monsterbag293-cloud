@@ -26,11 +26,10 @@
 
 ---
 
-## Phase 2: Antigravity `v2.41.1` Full Support & First-Run Polish
+## Phase 2: Antigravity `v2.41.1` Support & Migration
 
-- [ ] Update `TARGET_UPSTREAM_VERSION` in [BackendProvisioningManager.kt](core/network/src/main/kotlin/dev/agentic/core/network/hub/BackendProvisioningManager.kt) to `"2.41.1"`.
-- [ ] Force/default **Interface Layout** to **`Software Engineering`** on fresh installs so `Terminal` and `Review` are immediately available instead of hidden by `Knowledge Work`.
-- [ ] Verify all `JetskiBundleLoader` mobile/theme/terminal patches against `2.41.1` on Pixel 10a.
+- [x] Update `TARGET_UPSTREAM_VERSION` in [BackendProvisioningManager.kt](core/network/src/main/kotlin/dev/agentic/core/network/hub/BackendProvisioningManager.kt) to `"2.41.1"` (`2.41.1-6030960702128128`, `251,745,256` bytes) with `2.40.0` legacy detection and migration prompt support.
+- [x] Verify existing `JetskiBundleLoader` mobile/theme/terminal patches against `2.41.1` on Pixel 10a.
 
 ---
 

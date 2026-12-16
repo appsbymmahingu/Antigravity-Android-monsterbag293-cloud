@@ -146,7 +146,7 @@ fun SettingsScreen(
     onTestShareSheet: (() -> Unit)? = null,
     onToggleKeepAliveService: (() -> Unit)? = null,
     installedBackendVersion: String? = null,
-    targetUpstreamVersion: String = "2.40.0",
+    targetUpstreamVersion: String = "2.41.1",
     isUpdateRequired: Boolean = false,
     isUpdatingBackend: Boolean = false,
     updateProgressPercent: Int = 0,
