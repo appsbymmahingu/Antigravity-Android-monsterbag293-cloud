@@ -1,52 +1,44 @@
-name: Auto Issue Triage & Tagging
+name: Antigravity Bot — Issue Triage
 
 on:
   issues:
-    types: [opened, edited]
+    types: [opened, edited, reopened]
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: "Issue number to triage"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: issue-triage-${{ github.event.issue.number || inputs.issue_number }}
+  cancel-in-progress: true
 
 jobs:
   triage:
+    if: >-
+      github.event_name != 'issue_comment' ||
+      (!github.event.issue.pull_request && github.event.comment.user.type != 'Bot')
     runs-on: ubuntu-latest
-    permissions:
-      issues: write
     steps:
-      - name: Apply Area and Device Tags
-        uses: actions/github-script@v7
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
         with:
-          script: |
-            const issue = context.payload.issue;
-            const title = (issue.title || '').toLowerCase();
-            const body = (issue.body || '').toLowerCase();
-            const labelsToAdd = new Set();
+          node-version: "20"
 
-            // Keyword tag mapping
-            if (title.includes('gesture') || body.includes('swipe') || body.includes('drawer') || body.includes('sidebar')) {
-              labelsToAdd.add('area:navigation');
-            }
-            if (title.includes('drag') || body.includes('drag') || body.includes('long-press') || body.includes('reorder')) {
-              labelsToAdd.add('area:drag-drop');
-            }
-            if (title.includes('auth') || title.includes('login') || body.includes('oauth') || body.includes('plugin') || body.includes('google drive')) {
-              labelsToAdd.add('area:auth-plugins');
-            }
-            if (title.includes('font') || body.includes('google sans') || body.includes('loading') || body.includes('splash')) {
-              labelsToAdd.add('area:splash-loading');
-            }
-            if (title.includes('icon') || body.includes('launcher') || body.includes('adaptive icon') || body.includes('foreground')) {
-              labelsToAdd.add('area:branding-icons');
-            }
-            if (body.includes('pixel 10') || body.includes('pixel')) {
-              labelsToAdd.add('device:pixel');
-            }
-            if (body.includes('samsung') || body.includes('galaxy')) {
-              labelsToAdd.add('device:samsung');
-            }
-
-            if (labelsToAdd.size > 0) {
-              await github.rest.issues.addLabels({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: issue.number,
-                labels: Array.from(labelsToAdd)
-              });
-            }
+      - name: Run Antigravity Bot Issue Triage
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+          ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue_number }}
+        run: node .github/scripts/issue-triage.mjs
