@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 
 const BOT_MARKER = '<!-- antigravity-bot:triage -->';
+const WARN_MARKER = '<!-- antigravity-bot:spam-warning -->';
+const HANDOFF_LABEL = 'Need Human Review';
 const ALLOWED_LABELS = new Set([
   'bug',
   'enhancement',
@@ -135,8 +137,8 @@ async function main() {
   const issue = await gh(`/issues/${issueNumber}`);
   if (issue.pull_request) return;
   const currentLabels = new Set((issue.labels || []).map((l) => l.name));
-  if (currentLabels.has('bot-skip')) {
-    console.log(`Issue #${issueNumber} has bot-skip; skipping.`);
+  if (currentLabels.has('bot-skip') || currentLabels.has(HANDOFF_LABEL)) {
+    console.log(`Issue #${issueNumber} has bot-skip or ${HANDOFF_LABEL}; staying quiet.`);
     return;
   }
   if (issue.user?.type === 'Bot' && process.env.GITHUB_EVENT_NAME !== 'workflow_dispatch') {
@@ -144,7 +146,12 @@ async function main() {
     return;
   }
 
-  const comments = await gh(`/issues/${issueNumber}/comments?per_page=30`);
+  if (process.env.GITHUB_EVENT_NAME === 'issue_comment') {
+    // Brief debounce so rapid consecutive comments coalesce cleanly without burning API quota.
+    await new Promise((r) => setTimeout(r, 15000));
+  }
+
+  const comments = await gh(`/issues/${issueNumber}/comments?per_page=50`);
   const repoOwner = (process.env.GITHUB_REPOSITORY || '').split('/')[0].toLowerCase();
   const ownerReplied = comments.some((c) => (c.user?.login || '').toLowerCase() === repoOwner);
   if (ownerReplied && process.env.GITHUB_EVENT_NAME !== 'workflow_dispatch') {
@@ -235,7 +242,38 @@ ${comments.slice(-5).map((c) => `@${c.user?.login}: ${(c.body || '').slice(0, 10
       type: 'noul',
       instructions: 'Is this report too vague to act on without a screenshot, APK version, or clearer reproduction steps?',
     },
+    is_spam_or_repetitive: {
+      type: 'noul',
+      instructions:
+        'Is the latest comment intentionally spamming useless/off-topic messages or repeating the same unhelpful point more than twice? Answer no for normal follow-up questions, extra info, or polite clarifications.',
+    },
   });
+
+  const userComments = comments.filter(
+    (c) => c.user?.type !== 'Bot' && !(c.body || '').includes(BOT_MARKER) && !(c.body || '').includes(WARN_MARKER),
+  );
+  const latestCommentNorm = (userComments.at(-1)?.body || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const repeatCount = latestCommentNorm
+    ? userComments.filter((c) => (c.body || '').trim().toLowerCase().replace(/\s+/g, ' ') === latestCommentNorm).length
+    : 0;
+  const isSpamOrRepeat =
+    process.env.GITHUB_EVENT_NAME === 'issue_comment' &&
+    (repeatCount > 2 || (decisionAnswers?.is_spam_or_repetitive?.noul ?? 0) >= 0.85);
+
+  if (isSpamOrRepeat) {
+    const alreadyWarned = comments.some((c) => (c.body || '').includes(WARN_MARKER));
+    if (!alreadyWarned) {
+      await gh(`/issues/${issueNumber}/comments`, 'POST', {
+        body: `${WARN_MARKER}\nPlease stop spamming or repeating the same message — if this continues, I will go quiet and hand this issue over for human review.\n\n— *Antigravity Bot*`,
+      });
+    } else {
+      await gh(`/issues/${issueNumber}/labels`, 'POST', { labels: [HANDOFF_LABEL] });
+      await gh(`/issues/${issueNumber}/comments`, 'POST', {
+        body: `${BOT_MARKER}\nI'm going quiet on this issue now and have tagged it **${HANDOFF_LABEL}**.\n\n— *Antigravity Bot*`,
+      });
+    }
+    return;
+  }
 
   const decisionCategory = pickChoice(decisionAnswers?.category);
   const decisionArea = pickChoice(decisionAnswers?.area);
@@ -295,12 +333,10 @@ Return JSON with:
 
   const body = `${BOT_MARKER}\n${replyText}\n\n— *Antigravity Bot*`;
   const existingBotComment = comments.find((c) => (c.body || '').includes(BOT_MARKER));
-  if (existingBotComment) {
-    if (existingBotComment.body.trim() !== body.trim()) {
-      await gh(`/issues/comments/${existingBotComment.id}`, 'PATCH', { body });
-    }
-  } else {
+  if (process.env.GITHUB_EVENT_NAME === 'issue_comment' || !existingBotComment) {
     await gh(`/issues/${issueNumber}/comments`, 'POST', { body });
+  } else if (existingBotComment.body.trim() !== body.trim()) {
+    await gh(`/issues/comments/${existingBotComment.id}`, 'PATCH', { body });
   }
 }
 
