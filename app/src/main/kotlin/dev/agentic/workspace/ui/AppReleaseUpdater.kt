@@ -35,8 +35,15 @@ enum class ReleaseChannel(val prefValue: String, val label: String) {
     NIGHTLY("nightly", "Nightly");
 
     companion object {
+        fun defaultForBuild(): ReleaseChannel =
+            if (dev.agentic.workspace.BuildConfig.BUILD_TYPE.equals("nightly", ignoreCase = true)) {
+                NIGHTLY
+            } else {
+                STABLE
+            }
+
         fun fromPref(value: String?): ReleaseChannel =
-            entries.firstOrNull { it.prefValue.equals(value, ignoreCase = true) } ?: STABLE
+            entries.firstOrNull { it.prefValue.equals(value, ignoreCase = true) } ?: defaultForBuild()
     }
 }
 
@@ -61,6 +68,20 @@ object AppReleaseUpdater {
         "https://github.com/monsterbag293-cloud/Antigravity-Android/releases/download/nightly/nightly.json"
     private const val PREF_FILE = "host_settings"
     private const val KEY_SKIPPED_BUILD_ID = "skipped_update_build_id"
+    private const val KEY_INSTALLED_NIGHTLY_COMMIT = "installed_nightly_commit_sha"
+
+    private fun getInstalledNightlyCommit(context: Context): String? =
+        context.getSharedPreferences(PREF_FILE, Context.MODE_PRIVATE)
+            .getString(KEY_INSTALLED_NIGHTLY_COMMIT, null)
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+
+    private fun markNightlyCommitInstalled(context: Context, commitSha: String) {
+        context.getSharedPreferences(PREF_FILE, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_INSTALLED_NIGHTLY_COMMIT, commitSha.trim())
+            .apply()
+    }
 
     fun getSkippedBuildId(context: Context): String? =
         context.getSharedPreferences(PREF_FILE, Context.MODE_PRIVATE)
@@ -196,17 +217,34 @@ object AppReleaseUpdater {
             val builtAt = json.optString("builtAt", "").trim()
 
             if (!apkUrl.startsWith("https://") || commitSha.isBlank()) return@runCatching null
-            if (overrideCurrentVersion == null && remoteVersionCode > 0 && remoteVersionCode < currentVersionCode) {
-                return@runCatching null
+            if (overrideCurrentVersion == null) {
+                if (remoteVersionCode > 0 && remoteVersionCode < currentVersionCode) {
+                    return@runCatching null
+                }
+                val currentCommitSha = dev.agentic.workspace.BuildConfig.GIT_COMMIT_SHA.trim()
+                if (currentCommitSha.isNotBlank() && commitSha.equals(currentCommitSha, ignoreCase = true)) {
+                    return@runCatching null
+                }
+                val installedCommitSha = getInstalledNightlyCommit(context)
+                if (installedCommitSha != null && commitSha.equals(installedCommitSha, ignoreCase = true)) {
+                    return@runCatching null
+                }
             }
 
+            val changelog = json.optString("changelog", "").trim()
+            val bodyText = buildString {
+                if (builtAt.isNotBlank()) append("Built at ").append(builtAt) else append("Automated nightly build")
+                if (changelog.isNotBlank()) {
+                    append("\n\nRecent changes:\n").append(changelog)
+                }
+            }
             val label = if (shortSha.isNotBlank()) "Nightly · $shortSha" else "Nightly"
             GitHubReleaseUpdate(
                 buildId = "nightly:$commitSha",
                 channel = ReleaseChannel.NIGHTLY,
                 tagName = label,
                 title = "$remoteVersionName ($shortSha)",
-                body = if (builtAt.isNotBlank()) "Built at $builtAt" else "Automated nightly build",
+                body = bodyText,
                 apkUrl = apkUrl,
                 apkName = apkName,
                 sizeBytes = sizeBytes,
@@ -269,6 +307,10 @@ object AppReleaseUpdater {
             }
 
             onProgress(100)
+
+            if (update.channel == ReleaseChannel.NIGHTLY && !update.commitSha.isNullOrBlank()) {
+                markNightlyCommitInstalled(context, update.commitSha)
+            }
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
                 !context.packageManager.canRequestPackageInstalls()

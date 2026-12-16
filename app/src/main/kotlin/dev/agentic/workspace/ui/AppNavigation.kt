@@ -674,7 +674,12 @@ fun AppNavigationScaffold(
             }
 
             var releaseChannel by androidx.compose.runtime.remember {
-                mutableStateOf(hostPrefs.getString("release_channel", "stable") ?: "stable")
+                mutableStateOf(
+                    hostPrefs.getString(
+                        "release_channel",
+                        ReleaseChannel.defaultForBuild().prefValue
+                    ) ?: ReleaseChannel.defaultForBuild().prefValue
+                )
             }
             var availableAppUpdate by androidx.compose.runtime.remember { mutableStateOf<GitHubReleaseUpdate?>(null) }
             var updatePromptDismissed by androidx.compose.runtime.remember { mutableStateOf(false) }

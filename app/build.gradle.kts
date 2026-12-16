@@ -29,6 +29,18 @@ android {
         ndk {
             abiFilters.add("arm64-v8a")
         }
+
+        val gitCommitSha = System.getenv("GITHUB_SHA")?.trim()?.takeIf { it.isNotBlank() }
+            ?: runCatching {
+                ProcessBuilder("git", "rev-parse", "HEAD")
+                    .directory(rootProject.projectDir)
+                    .start()
+                    .inputStream
+                    .bufferedReader()
+                    .readText()
+                    .trim()
+            }.getOrDefault("")
+        buildConfigField("String", "GIT_COMMIT_SHA", "\"$gitCommitSha\"")
     }
 
     packaging {
