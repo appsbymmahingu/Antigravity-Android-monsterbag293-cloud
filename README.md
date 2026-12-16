@@ -1,42 +1,36 @@
-# Google Antigravity for Android (Unofficial Port)
+<p align="center">
+  <img src="docs/logo.png" width="140" alt="Antigravity for Android logo" />
+</p>
 
-[![Platform: Android](https://img.shields.io/badge/Platform-Android%208.0%2B%20(ARM64%20%2F%20ARMv8.0)-3DDC84.svg?style=flat&logo=android)](https://www.android.com/)
-[![Built with: Kotlin & Jetpack Compose](https://img.shields.io/badge/Built%20with-Kotlin%20%7C%20Jetpack%20Compose-7F52FF.svg?style=flat&logo=kotlin)](https://developer.android.com/jetpack/compose)
-[![Latest Release](https://img.shields.io/github/v/release/monsterbag293-cloud/Antigravity-Android?include_prereleases&label=latest%20release&color=blue)](https://github.com/monsterbag293-cloud/Antigravity-Android/releases/latest)
-[![GitHub Stars](https://img.shields.io/github/stars/monsterbag293-cloud/Antigravity-Android?style=flat&logo=github)](https://github.com/monsterbag293-cloud/Antigravity-Android/stargazers)
+<h1 align="center">Google Antigravity for Android (Unofficial Port)</h1>
 
-An unofficial native Android port and mobile compatibility runtime for **Google Antigravity**, allowing developers to run Antigravity's autonomous agent environment and workspace directly on Android phones and tablets without requiring a desktop tether.
+<p align="center">
+  <a href="https://www.android.com/"><img src="https://img.shields.io/badge/Platform-Android%208.0%2B%20%7C%20ARM64-3DDC84.svg?style=flat&logo=android" alt="Platform: Android 8.0+ | ARM64" /></a>
+  <a href="https://developer.android.com/jetpack/compose"><img src="https://img.shields.io/badge/Built%20with-Kotlin%20%7C%20Jetpack%20Compose-7F52FF.svg?style=flat&logo=kotlin" alt="Built with Kotlin & Jetpack Compose" /></a>
+  <a href="https://github.com/monsterbag293-cloud/Antigravity-Android/releases/latest"><img src="https://img.shields.io/github/v/release/monsterbag293-cloud/Antigravity-Android?label=latest%20stable&color=blue" alt="Latest Stable Release" /></a>
+  <a href="https://github.com/monsterbag293-cloud/Antigravity-Android/stargazers"><img src="https://img.shields.io/github/stars/monsterbag293-cloud/Antigravity-Android?style=flat&logo=github" alt="GitHub Stars" /></a>
+</p>
 
-> **Current Mobile App Release:** `v1.4.0` · **Supported Antigravity Version:** `2.41.1`
+An unofficial native Android port and mobile compatibility runtime for **Google Antigravity**, running Antigravity's autonomous agent environment and workspace directly on Android phones and tablets.
+
+> **Stable Release:** `v1.4.0` (Antigravity `2.40.0`) · **Nightly:** `Antigravity Nightly` (`2.41.1` Nightly Preview — installs side-by-side)
+
+---
+
+## 📥 Download
+
+<p align="left">
+  <a href="https://github.com/monsterbag293-cloud/Antigravity-Android/releases/latest"><img src="https://img.shields.io/badge/Download-Stable%20(v1.4.0)-blue?style=for-the-badge&logo=github" alt="Download Stable" /></a>
+  <a href="https://github.com/monsterbag293-cloud/Antigravity-Android/releases/tag/nightly"><img src="https://img.shields.io/badge/Download-Nightly%20(Beta)-purple?style=for-the-badge&logo=github" alt="Download Nightly" /></a>
+</p>
+
+| Channel | Android App | Antigravity Runtime | Package ID | App Data & PRoot |
+|---|---|---|---|---|
+| **[Stable (`v1.4.0`)](https://github.com/monsterbag293-cloud/Antigravity-Android/releases/latest)** | `v1.4.0` | `2.40.0` | `dev.agentic.workspace` | Separate |
+| **[Nightly (Preview)](https://github.com/monsterbag293-cloud/Antigravity-Android/releases/tag/nightly)** | Rolling builds | `2.41.1` (Nightly Preview) | `dev.agentic.workspace.nightly` | Separate |
 
 > [!WARNING]
-> **Unofficial Client Disclaimer & Account Risk:** This project is an unofficial community port and is not affiliated with or supported by Google. Although it runs the official upstream `language_server` binary with standard Google OAuth and only applies local WebView UI/layout shims, running an unofficial client on an unsupported platform carries a potential Terms of Service / account risk. **Use at your own risk**—if you want to protect your primary Google account, sign in with a secondary account or use the online remote mode.
-
----
-
-## 📥 Quick Download
-
-**Get the latest version in one click:**
-
-[![Download Latest Release](https://img.shields.io/badge/Download-Latest%20Release-blue?style=for-the-badge&logo=github)](https://github.com/monsterbag293-cloud/Antigravity-Android/releases/latest)
-
-| Source | What you get | Recommended for |
-|--------|--------------|-----------------|
-| **[GitHub Releases](https://github.com/monsterbag293-cloud/Antigravity-Android/releases/latest)** | Latest signed APKs + release notes + SHA-256 checksums | Most users |
-
-> Prefer the **Releases** page for the latest version, changelogs, and checksums.
-
----
-
-## Table of Contents
-
-- [Screenshots](#screenshots)
-- [Features](#features)
-- [Plugin Compatibility](PLUGIN_COMPATIBILITY.md)
-- [Installation](#installation)
-- [Project Structure](#project-structure)
-- [Building from Source](#building-from-source)
-- [Community, Issues & Feedback](#community-issues--feedback)
+> **Unofficial Client Disclaimer & Account Risk:** This project is an unofficial community port and is not affiliated with or supported by Google. Although it runs the official unmodified upstream `language_server` binary locally inside PRoot and supports BYOK API keys in Settings, running an unofficial client carries potential Terms of Service and account risks (and using BYOK does not necessarily eliminate all service or account risks). **Use at your own risk** (or use a secondary Google account).
 
 ---
 
@@ -46,57 +40,43 @@ An unofficial native Android port and mobile compatibility runtime for **Google 
   <img src="docs/screenshots/antigravity_android_showcase.png" alt="Antigravity for Android UI Showcase" width="100%" />
 </p>
 
-| Google Sans Splash / Loading | Single-Conversation Chat | Interactive Sidebar Drawer | File Viewer |
+| Splash / Loading | Chat View | Sidebar Drawer | File Viewer |
 | :---: | :---: | :---: | :---: |
 | <img src="docs/screenshots/loading_screen.png" width="200" alt="Loading screen" /> | <img src="docs/screenshots/chat_view.png" width="200" alt="Chat view" /> | <img src="docs/screenshots/sidebar_drawer.png" width="200" alt="Sidebar Drawer" /> | <img src="docs/screenshots/Screenshot_20261122-175940.png" width="200" alt="Files and Web View" /> |
 
 ---
 
-## Features
+## Key Features
 
-- **Antigravity `2.38.0` Support**: Current mobile runtime targets Antigravity **`2.38.0`** (`2.36.0`+ backward-compatible patching), with thinking effort levels (Low / Medium / High), merged Orchestrator selection, auto-hiding seasonal snow pill, and version-gated runtime migration.
-- **OS-Style Onboarding, Git Login & Permissions Flow**: Full-screen onboarding download experience with cycling tips, live Git & tool progress, Google Sans / Google Sans Flex typography, a 100% original Jetpack Compose `Canvas` fluid aurora glow, and seamless Git login & Android permissions prompts.
-- **Sidebar Reveal Gap & Dynamic Backdrop Blur**: Overlay drawer leaves a `60px` right-edge reveal gap with a dynamic scrim backdrop blur (`0px`–`6px`) as you open or swipe the drawer.
-- **Native Edge-to-Edge & Voice Input**: Edge-to-edge Android layout with gesture-bar inset awareness and native Android `SpeechRecognizer` voice dictation directly into the chat composer.
-- **Plugin & Skill Support**: Supports remote HTTP/SSE MCP servers, text skills, and plugin OAuth connections; see [PLUGIN_COMPATIBILITY.md](PLUGIN_COMPATIBILITY.md) for the full list of plugins that do not work inside Android PRoot due to `exebox` (`CLONE_NEWUSER`) or desktop-only requirements.
-- **Bundle Patch Resilience & Diagnostics**: Tracks mobile `main.js` hook health (`JetskiPatchReport`) and surfaces missed-anchor warnings in **Host Settings -> Diagnostics & Logs**.
-- **Native PRoot & Language Server Runtime**: Runs local language servers, gRPC-Web proxy streams, Python 3.12, Node.js v22, and Git natively inside an unprivileged Debian 12 ARM64 PRoot environment.
-- **ARMv8.0 Compatibility Mode (QEMU)**: Bundled `libqemu-aarch64.so` with automatic `SIGILL` fallback (and a manual toggle in Host Settings) so older ARMv8.0 devices without LSE atomics can run the standalone backend.
-- **Adaptive Tablet & Landscape Mode**: Automatically switches to Tablet layout in landscape and back to Phone layout in portrait, with manual Tablet / Foldable / Phone emulation in Host Settings.
-- **Android System Integrations**: Share Sheet (`ACTION_SEND`) receiver, Quick Settings tile, rich ongoing notification controls, optional Biometric app lock, and Host Logs & Diagnostics viewer.
-- **Mobile-Optimized Popup Menus & Bottom Sheets**: Touch-friendly stacked bottom sheets for menus like Model -> View Usage, 3-dot menus, and Projects.
-- **Android Launcher App Shortcuts**: Long-press the app icon for **New Chat**, **Workspace**, or **Settings** shortcuts that work on both cold and warm starts.
-- **Secret Host Settings & Cloud Downloads**: Hold the sidebar **Settings** button for 10 seconds to toggle the Google-themed **Host Settings** menu ON or OFF; supports downloading cloud workspace files directly to your device.
-- **Swarm & Automations Support**: Full Swarm sidecar UI, persistent scheduled automations with conversation reuse, and rich Android notifications showing the assistant's actual response.
-- **Clean Project & Chat Storage**: Separates workspace files (`{Project Name}/main/`) from synced conversation databases (`{Project Name}/chats/{Chat Name}/`).
-- **Mobile Touch Drawer & Haptics**: Fluid, GPU-accelerated left panel with live finger tracking, horizontal swipe gestures, and native haptic feedback.
-- **Strict Single-Conversation Layout**: Removes desktop split-view anomalies on narrow viewports; sequential conversation clicks load cleanly within the viewport.
-- **Customization & Plugin OAuth Support**: Single-tap Marketplace installs and external authentication flows (e.g. Google Drive, GitHub) via Chrome Custom Tabs.
-- **Bottom-Anchored Conversation Loading**: Opening a conversation lands cleanly at the bottom without scroll loops, and loading older messages preserves your current scroll position.
-- **Native Sidebar Scrolling**: Smooth native vertical finger scrolling across Unread, Idle, and Project sections in the left sidebar.
-- **Adaptive Vector Launcher Icon & Native Typography**: Official Antigravity gradient glyph inside Android's adaptive icon safe zone, paired with Google Sans and Material 3 design tokens.
+- **On-Device ARM64 PRoot Runtime (`2.40.0` Stable · `2.41.1` Nightly Beta):** Runs the official `language_server`, Python 3.12, Node.js v22, and Git natively inside an unprivileged Debian 12 PRoot container with `Range`-resumable downloads and runtime migration.
+- **Material 3 Dynamic "Default Device Theme":** Live Android 12+ Material You theme toggle inside **Settings → Appearance** (Light & Dark), plus edge-to-edge status/gesture bar blending via live `PixelCopy` viewport sampling.
+- **Mobile-First Workspace & Gestures:** Smooth finger-tracked sidebar drawer, always-visible **Add Project (`Folder+`)**, **Host** settings button beside **Settings**, native voice dictation (`SpeechRecognizer`), launcher shortcuts, and automatic Phone/Tablet layout switching.
+- **Swarm & Automations Support:** Full Swarm sidecar UI, persistent scheduled automations with conversation reuse, and rich Android notifications showing the assistant's response.
+- **In-App Stable & Nightly Updater:** Switch between Stable and Nightly channels in Host Settings with SHA-256 verified downloads and one-tap installs.
+- **Fluid Popups & Seasonal Touches:** Unified `AntigravityModalDialog` with spring buttons, optional home-screen shortcut, and automatic Dec 1–31 holiday touches (and seasonal README/launcher icons).
+- **ARMv8.0 Compatibility Mode (QEMU):** Bundles `libqemu-aarch64.so` (with automatic `SIGILL` fallback and a manual Host Settings toggle) to help older ARMv8.0 devices lacking LSE atomics run the standalone backend (compatibility varies by device).
+- **Plugins, Skills & Customizations:** Remote HTTP/SSE MCP servers, skills, and Chrome Custom Tab OAuth flows — see [PLUGIN_COMPATIBILITY.md](PLUGIN_COMPATIBILITY.md) for PRoot limitations.
+- **Performance & System Integrations:** 64 KB chunked chat sync (helps prevent large-chat `OutOfMemoryError` crashes), WebView memory-trim handling, Quick Settings tile, Share Sheet (`ACTION_SEND`) receiver, and optional Biometric app lock.
 
 ---
 
 ## Installation
 
-### Method 1: Direct Install on Android Phone / Tablet (Recommended)
-1. Download the APK from the [latest version](https://github.com/monsterbag293-cloud/Antigravity-Android/releases/latest) on the Releases page.
-2. Tap the downloaded file in your browser or File Manager.
-3. If prompted, allow “Install from unknown sources” for your browser / file manager.
-4. Tap **Install** and open the app. *(If upgrading from an older debug build to a release-signed build, uninstall the debug build first.)*
+### Method 1: Direct Install on Android (Recommended)
+1. Download the APK from **[Stable Releases](https://github.com/monsterbag293-cloud/Antigravity-Android/releases/latest)** or **[Nightly (Beta)](https://github.com/monsterbag293-cloud/Antigravity-Android/releases/tag/nightly)**.
+2. Tap the downloaded `.apk` in your browser or File Manager and allow "Install from unknown sources" if prompted.
+3. Tap **Install**. *(Nightly uses `dev.agentic.workspace.nightly`, so it installs side-by-side with Stable and keeps separate app data, PRoot storage, and logins. If upgrading from an older debug build to a release-signed build, uninstall the debug build first.)*
 
-### Method 2: Via ADB (Android Debug Bridge)
-If your device is connected to a computer with USB debugging enabled:
-
+### Method 2: Via ADB
 ```bash
-# Install the downloaded APK:
-adb install -r path/to/antigravity-release.apk
-```
+# Install Stable or Nightly APK:
+adb install -r path/to/antigravity.apk
 
-To launch the app directly via command line:
-```bash
+# Launch Stable:
 adb shell am start -n dev.agentic.workspace/.MainActivity
+
+# Launch Nightly:
+adb shell am start -n dev.agentic.workspace.nightly/.MainActivity
 ```
 
 ---
@@ -105,62 +85,46 @@ adb shell am start -n dev.agentic.workspace/.MainActivity
 
 ```text
 Antigravity-Port/
-├── app/                        # Android application module (Compose UI, MainActivity)
-│   ├── src/main/kotlin/        # App navigation, WebView host, native bridges
-│   └── src/main/res/           # Adaptive launcher icons, shortcuts, drawables, themes
+├── app/                        # Android app module (Compose UI, MainActivity, WebView host)
 ├── core/
-│   ├── data/                   # Local storage, key-value repositories
-│   ├── designsystem/           # Themes, colors, typography (Google Sans)
-│   ├── model/                  # Domain models (Conversations, Projects, Agents)
-│   └── network/                # Jetski bundle loader, gRPC-Web frame codec, HTTP interceptor
-├── feature/
-│   ├── agentmanager/           # Custom agent creation and runtime controller
-│   ├── browser/                # Integrated web browser pane
-│   ├── conversations/          # Chat history and thread management
-│   ├── files/                  # Workspace file browser and editor
-│   ├── projects/               # Local folder projects and workspace manager
-│   ├── settings/               # Host Settings UI and connection configuration
-│   └── terminal/               # Local command runner and terminal shell
-├── docs/screenshots/           # Screenshots shown in this README
-├── dist/                       # Local packaged APK binaries (gitignored)
-└── .github/                    # Issue forms, discussion templates, CI/CD workflows
+│   ├── data/                   # Local storage and repositories
+│   ├── designsystem/           # Themes, fluid buttons, modal dialogs, typography
+│   ├── model/                  # Shared domain models
+│   └── network/                # Jetski bundle loader, gRPC-Web proxy, PRoot lifecycle
+├── feature/                    # Conversations, projects, files, browser, settings, terminal
+├── docs/                       # Seasonal logos & README screenshots
+└── .github/                    # Issue/PR bots, Nightly & Release CI workflows
 ```
 
 ---
 
 ## Building from Source
 
-### System Requirements
-- **Local Engine (Standalone PRoot):** 64-bit ARM device (`arm64-v8a`) running **Android 8.0 (API 26) or higher**. ARMv8.1+ CPUs run natively; older ARMv8.0 CPUs without LSE atomics are supported via the built-in QEMU Compatibility Mode.
-- **Remote Host / Cloud Mode:** **Android 8.0 (API 26) or higher** on any 64-bit device.
-- **RAM Recommendation:** 6 GB+ recommended for the local standalone engine (4 GB for remote mode).
+- **Requirements:** `arm64-v8a` Android 8.0+ (API 26+), JDK 17, Android SDK API 34.
+- **Recommended RAM:** 6 GB+ recommended for local PRoot (`4 GB+` recommended for remote mode; these are recommendations, not hard minimums).
 
-### Prerequisites (Building from Source)
-- JDK 17 or higher
-- Android SDK (API 34 / Build-Tools 34.0.0)
-
-### Build Steps
 ```bash
 # Debug build
 ./gradlew :app:assembleDebug
 
-# Release build (requires keystore.properties if signing locally)
+# Release / Nightly builds (uses keystore.properties if signing locally)
 ./gradlew :app:assembleRelease
+./gradlew :app:assembleNightly
 ```
 
 ---
 
-## Community, Issues & Feedback
+## Community, Known Issues & Feedback
 
-- **Bug Reports**: Encountered a visual glitch or gesture conflict? Open a [Bug Report](https://github.com/monsterbag293-cloud/Antigravity-Android/issues/new?template=bug_report.yml) with your device model and steps to reproduce.
-- **Feature Requests**: Have an idea for mobile UI improvements? Submit a [Feature Request](https://github.com/monsterbag293-cloud/Antigravity-Android/issues/new?template=feature_request.yml&labels=enhancement).
-- **Discussions & Ideas**: Share mobile workflows and suggest ideas in [GitHub Discussions](https://github.com/monsterbag293-cloud/Antigravity-Android/discussions).
+- **Known Issues:** Check [KNOWN-ISSUES.md](KNOWN-ISSUES.md) and [PLUGIN_COMPATIBILITY.md](PLUGIN_COMPATIBILITY.md) before filing.
+- **Bug Reports:** Open a [Bug Report](https://github.com/monsterbag293-cloud/Antigravity-Android/issues/new?template=bug_report.yml) with your device model, Android/app version, and steps to reproduce.
+- **Feature Requests & Ideas:** Submit a [Feature Request](https://github.com/monsterbag293-cloud/Antigravity-Android/issues/new?template=feature_request.yml&labels=enhancement) or join [GitHub Discussions](https://github.com/monsterbag293-cloud/Antigravity-Android/discussions).
 
 ---
 
-## Credits & Open Source Acknowledgements
+## Credits & Acknowledgements
 
-- **Liquid Glass UI & Fluid Buttons (`Liquid Glass Mode`)**: Visual physics, translucent specular surfaces, switches, and fluid spring buttons are inspired by [bilalgursen/liquid-glass](https://github.com/bilalgursen/liquid-glass) (MIT License).
+- **Fluid Spring Buttons:** Spring-squish popup button physics are inspired by [bilalgursen/liquid-glass](https://github.com/bilalgursen/liquid-glass) (MIT License).
 
 ---
 
