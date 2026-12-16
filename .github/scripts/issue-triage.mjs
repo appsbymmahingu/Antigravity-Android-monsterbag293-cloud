@@ -6,7 +6,7 @@ const ALLOWED_LABELS = new Set([
   'enhancement',
   'duplicate',
   'known-issue',
-  'needs-logs',
+  'needs-info',
   'question',
   'area:navigation',
   'area:terminal',
@@ -122,9 +122,7 @@ async function main() {
 
   if (!process.env.GEMINI_API_KEY?.trim()) {
     console.log('GEMINI_API_KEY not set; applying deterministic keyword labels only.');
-    const toApply = [...new Set([...fallbackLabels, ...(!hasLogs ? ['needs-logs'] : [])])].filter((l) =>
-      ALLOWED_LABELS.has(l),
-    );
+    const toApply = [...new Set(fallbackLabels)].filter((l) => ALLOWED_LABELS.has(l));
     if (toApply.length > 0) {
       await gh(`/issues/${issueNumber}/labels`, 'POST', { labels: toApply });
     }
@@ -167,9 +165,9 @@ ${comments.slice(-5).map((c) => `@${c.user?.login}: ${(c.body || '').slice(0, 10
 
 Return JSON with:
 {
-  "category": "bug" | "needs_logs" | "duplicate" | "known_issue" | "fixed" | "feature_request" | "question",
+  "category": "bug" | "needs_info" | "duplicate" | "known_issue" | "fixed" | "feature_request" | "question",
   "labels": string[], // ONLY from: ${[...ALLOWED_LABELS].join(', ')}
-  "reply": string // concise, helpful markdown reply (<= 160 words). If known_issue or fixed, give the exact workaround or version. If needs_logs and not a feature_request/question, ask for APK version, device model, and logcat/screenshot. Do NOT invent code or promises.
+  "reply": string // concise, helpful markdown reply (<= 160 words). Review the issue regardless of whether logs or screenshots are attached. If known_issue or fixed, give the exact workaround or version. Only use needs_info and ask for a screenshot, APK version, or clearer reproduction steps if the report is genuinely too vague to act on (never ask regular users for adb logcat). Do NOT invent code or promises.
 }`;
 
   const result = await callGemini(prompt);
@@ -182,13 +180,13 @@ Return JSON with:
   if (result.category === 'feature_request') chosenLabels.add('enhancement');
   if (result.category === 'duplicate') chosenLabels.add('duplicate');
   if (result.category === 'known_issue') chosenLabels.add('known-issue');
-  if (result.category === 'needs_logs' && !hasLogs) chosenLabels.add('needs-logs');
+  if (result.category === 'needs_info') chosenLabels.add('needs-info');
 
   if (chosenLabels.size > 0) {
     await gh(`/issues/${issueNumber}/labels`, 'POST', { labels: [...chosenLabels] });
   }
-  if (hasLogs && currentLabels.has('needs-logs')) {
-    await gh(`/issues/${issueNumber}/labels/needs-logs`, 'DELETE').catch(() => {});
+  if (hasLogs && currentLabels.has('needs-info')) {
+    await gh(`/issues/${issueNumber}/labels/needs-info`, 'DELETE').catch(() => {});
   }
 
   const replyText = String(result.reply || '').trim();

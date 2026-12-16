@@ -36,7 +36,7 @@
 
 ## Phase 3: High-Impact Mobile Features
 
-- [ ] **One-Tap Log & Diagnostics `.zip` Exporter:** Export sanitized app, WebView, PRoot `language_server`, RAM, and device/QEMU info into a shareable `.zip` for GitHub issues (pairs with `Antigravity Bot`).
+- [ ] **One-Tap Log & Diagnostics `.zip` Exporter:** Export sanitized app, WebView, PRoot `language_server`, RAM, and device/QEMU info into a shareable `.zip` for GitHub issues (once shipped, require attached logs in `Antigravity Bot` before full triage).
 - [ ] **Mobile Terminal Quick-Key Bar:** Compact toolbar above the keyboard (`Esc`, `Tab`, `Ctrl+C`, `↑`, `↓`, `/`, `|`) for fast terminal control on mobile.
 - [ ] **Rich Nightly Updater:** Show commit changelog summaries in the update prompt and add one-tap **Switch to Stable / Reinstall Stable** recovery in Host Settings.
 
