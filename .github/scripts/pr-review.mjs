@@ -131,8 +131,12 @@ ${diffSnippet}`;
     const decisionAnswers = await callDecisions(prInput, {
       verdict: {
         type: 'choice',
-        instructions: 'Decide the PR review verdict: pass, changes, or clarify.',
-        choices: ['pass', 'changes', 'clarify'],
+        instructions: 'Decide the PR review verdict.',
+        criteria: {
+          pass: 'Changes look safe, sound, and ready to merge.',
+          changes: 'Contains bugs, OOM/thread risks, or security/privacy issues that should be fixed.',
+          clarify: 'Needs clarification or missing tests before merging.',
+        },
       },
       has_oom_or_thread_risk: {
         type: 'noul',

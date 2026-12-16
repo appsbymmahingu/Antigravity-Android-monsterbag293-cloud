@@ -200,20 +200,28 @@ ${comments.slice(-5).map((c) => `@${c.user?.login}: ${(c.body || '').slice(0, 10
     category: {
       type: 'choice',
       instructions: 'Classify the primary type of this GitHub issue.',
-      choices: ['bug', 'known_issue', 'duplicate', 'fixed', 'feature_request', 'question', 'needs_info'],
+      criteria: {
+        bug: 'A new or uncatalogued software bug or crash.',
+        known_issue: 'Matches an existing documented issue in KNOWN-ISSUES.md.',
+        duplicate: 'Clearly duplicates one of the recent GitHub issues listed.',
+        fixed: 'Already fixed in the latest GitHub release.',
+        feature_request: 'A request for a new feature or enhancement.',
+        question: 'A general usage question.',
+        needs_info: 'Too vague to understand or reproduce without more details.',
+      },
     },
     area: {
       type: 'choice',
       instructions: 'Pick the primary app area affected by this issue, or none.',
-      choices: [
-        'area:navigation',
-        'area:terminal',
-        'area:auth-plugins',
-        'area:theme-ui',
-        'area:updater',
-        'area:performance',
-        'none',
-      ],
+      criteria: {
+        'area:navigation': 'Sidebar drawer, swipe gestures, headers, or navigation.',
+        'area:terminal': 'Terminal tab, bash shell, keyboard/IME input, or commands.',
+        'area:auth-plugins': 'Google/Git OAuth sign-in, plugins, MCP, or skills.',
+        'area:theme-ui': 'Material 3 Dynamic Theme, colors, icons, splash, or layout.',
+        'area:updater': 'In-app Stable/Nightly updater, SHA-256 check, or APK install.',
+        'area:performance': 'OutOfMemoryError, RAM usage, lag, freezes, or crashes.',
+        none: 'Does not fit a specific area above.',
+      },
     },
     is_pixel: {
       type: 'noul',
