@@ -31,7 +31,7 @@
     <application
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
-        android:label="Antigravity"
+        android:label="@string/app_name"
         android:largeHeap="true"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
@@ -64,7 +64,7 @@
             android:enabled="true"
             android:exported="true"
             android:icon="@mipmap/ic_launcher"
-            android:label="Antigravity"
+            android:label="@string/app_name"
             android:roundIcon="@mipmap/ic_launcher_round"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -78,7 +78,7 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_holiday"
-            android:label="Antigravity"
+            android:label="@string/app_name"
             android:roundIcon="@mipmap/ic_launcher_holiday_round"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -115,7 +115,7 @@
 
         <provider
             android:name=".provider.AntigravityDocumentsProvider"
-            android:authorities="dev.agentic.workspace.documents"
+            android:authorities="${applicationId}.documents"
             android:exported="true"
             android:grantUriPermissions="true"
             android:permission="android.permission.MANAGE_DOCUMENTS">

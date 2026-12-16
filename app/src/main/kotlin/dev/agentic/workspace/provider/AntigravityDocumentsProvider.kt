@@ -20,7 +20,7 @@ import java.io.FileNotFoundException
 class AntigravityDocumentsProvider : DocumentsProvider() {
 
     companion object {
-        const val AUTHORITY = "dev.agentic.workspace.documents"
+        const val AUTHORITY = "${dev.agentic.workspace.BuildConfig.APPLICATION_ID}.documents"
         private const val ROOT_ID = "antigravity_workspaces_root"
         private const val ROOT_DOC_ID = "."
 

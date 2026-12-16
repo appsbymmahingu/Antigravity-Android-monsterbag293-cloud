@@ -66,6 +66,12 @@ android {
                 "proguard-rules.pro"
             )
         }
+        create("nightly") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".nightly"
+            versionNameSuffix = "-nightly"
+            matchingFallbacks += listOf("release")
+        }
     }
 
     compileOptions {
@@ -79,6 +85,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

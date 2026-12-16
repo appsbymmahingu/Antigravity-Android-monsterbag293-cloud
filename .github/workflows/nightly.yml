@@ -91,7 +91,7 @@ jobs:
         if: steps.check.outputs.should_build == 'true'
         run: |
           chmod +x gradlew
-          ./gradlew :core:network:testDebugUnitTest :app:assembleRelease -Pkotlin.incremental=false --no-daemon --console=plain --max-workers=2
+          ./gradlew :core:network:testDebugUnitTest :app:assembleNightly -Pkotlin.incremental=false --no-daemon --console=plain --max-workers=2
 
       - name: Prepare nightly artifact, verify signature & build nightly.json
         if: steps.check.outputs.should_build == 'true'
@@ -99,7 +99,7 @@ jobs:
         run: |
           mkdir -p dist
           SHORT_SHA="${GITHUB_SHA::7}"
-          APK_SRC=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
+          APK_SRC=$(ls app/build/outputs/apk/nightly/*.apk | head -n 1)
           APK_NAME="antigravity-nightly-${SHORT_SHA}.apk"
           APK_DST="dist/${APK_NAME}"
           cp "$APK_SRC" "$APK_DST"
