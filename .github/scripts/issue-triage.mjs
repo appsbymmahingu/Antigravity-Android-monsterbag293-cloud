@@ -3,6 +3,24 @@ import fs from 'node:fs';
 const BOT_MARKER = '<!-- antigravity-bot:triage -->';
 const WARN_MARKER = '<!-- antigravity-bot:spam-warning -->';
 const HANDOFF_LABEL = 'Need Human Review';
+const LABEL_COLORS = {
+  bug: 'D73A4A',
+  enhancement: 'A2EEEF',
+  duplicate: 'CFD3D7',
+  'known-issue': '7057FF',
+  'needs-info': 'FBCA04',
+  'needs review': 'FBCA04',
+  question: 'D876E3',
+  [HANDOFF_LABEL]: 'B60205',
+  'area:navigation': '1D76DB',
+  'area:terminal': '0E8A16',
+  'area:auth-plugins': '5319E7',
+  'area:theme-ui': 'E99695',
+  'area:updater': '0075CA',
+  'area:performance': 'D93F0B',
+  'device:pixel': '006B75',
+  'device:samsung': '0052CC',
+};
 const ALLOWED_LABELS = new Set([
   'bug',
   'enhancement',
@@ -19,6 +37,16 @@ const ALLOWED_LABELS = new Set([
   'device:pixel',
   'device:samsung',
 ]);
+
+async function ensureLabelColors(labels) {
+  for (const name of labels) {
+    const color = LABEL_COLORS[name];
+    if (!color) continue;
+    await gh(`/labels/${encodeURIComponent(name)}`, 'PATCH', { color }).catch(async () => {
+      await gh('/labels', 'POST', { name, color }).catch(() => {});
+    });
+  }
+}
 
 async function gh(path, method = 'GET', body = null) {
   const token = process.env.GITHUB_TOKEN;
@@ -267,6 +295,7 @@ ${comments.slice(-5).map((c) => `@${c.user?.login}: ${(c.body || '').slice(0, 10
         body: `${WARN_MARKER}\nPlease stop spamming or repeating the same message — if this continues, I will go quiet and hand this issue over for human review.\n\n— *Antigravity Bot*`,
       });
     } else {
+      await ensureLabelColors([HANDOFF_LABEL]);
       await gh(`/issues/${issueNumber}/labels`, 'POST', { labels: [HANDOFF_LABEL] });
       await gh(`/issues/${issueNumber}/comments`, 'POST', {
         body: `${BOT_MARKER}\nI'm going quiet on this issue now and have tagged it **${HANDOFF_LABEL}**.\n\n— *Antigravity Bot*`,
@@ -319,6 +348,7 @@ Return JSON with:
   }
 
   if (chosenLabels.size > 0) {
+    await ensureLabelColors([...chosenLabels]);
     await gh(`/issues/${issueNumber}/labels`, 'POST', { labels: [...chosenLabels] });
   }
   if (currentLabels.has('needs review')) {
