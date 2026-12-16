@@ -13,7 +13,7 @@
 
 ## Phase 1: `iDroid`-Style Nightly CI & Gemini `Antigravity Bot`
 
-- [ ] **Push-to-Main Rolling Nightly ([.github/workflows/nightly.yml](.github/workflows/nightly.yml)):**
+- [x] **Push-to-Main Rolling Nightly ([.github/workflows/nightly.yml](.github/workflows/nightly.yml)):**
   - Trigger on `push` to `main` (with `paths-ignore` for `*.md`, `Plans/`, `Updates/`, `.github/ISSUE_TEMPLATE/`), `workflow_dispatch`, and daily `cron` fallback.
   - Skip duplicate builds on `cron` if `nightly.json`'s `commitSha` already equals `$GITHUB_SHA`.
   - Add `concurrency` cancellation for PRs, Gradle/JDK caching, `:core:network:testDebugUnitTest` + `:app:assembleRelease` + `apksigner verify` gate before publishing, and recent commit summaries in `nightly.json`.

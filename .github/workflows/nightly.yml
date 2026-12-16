@@ -1,21 +1,68 @@
 name: Build & Publish Nightly APK
 
 on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "*.md"
+      - "**/*.md"
+      - "Plans/**"
+      - "Updates/**"
+      - "research/**"
+      - "docs/**"
+      - ".github/ISSUE_TEMPLATE/**"
+      - ".github/DISCUSSION_TEMPLATE/**"
+      - ".github/scripts/**"
+      - ".github/workflows/issue-triage.yml"
+      - ".github/workflows/pr-review.yml"
+      - ".github/workflows/release.yml"
   schedule:
     - cron: "0 3 * * *"
   workflow_dispatch:
+    inputs:
+      force:
+        description: "Force rebuild even if commit matches current nightly"
+        required: false
+        default: "false"
+        type: string
 
 permissions:
   contents: write
+
+concurrency:
+  group: nightly-main
+  cancel-in-progress: true
 
 jobs:
   nightly:
     runs-on: ubuntu-latest
     steps:
+      - name: Check if Nightly build is needed
+        id: check
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          FORCE_BUILD: ${{ inputs.force || 'false' }}
+          CURRENT_SHA: ${{ github.sha }}
+          META_URL: https://github.com/${{ github.repository }}/releases/download/nightly/nightly.json
+        run: |
+          if [ "$EVENT_NAME" = "schedule" ] && [ "$FORCE_BUILD" != "true" ]; then
+            PREV_SHA=$(curl -fsSL "$META_URL" | python3 -c "import sys, json; print(json.load(sys.stdin).get('commitSha',''))" 2>/dev/null || true)
+            if [ -n "$PREV_SHA" ] && [ "$PREV_SHA" = "$CURRENT_SHA" ]; then
+              echo "No new commits since last nightly ($PREV_SHA); skipping build."
+              echo "should_build=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          echo "should_build=true" >> "$GITHUB_OUTPUT"
+
       - name: Checkout repository
+        if: steps.check.outputs.should_build == 'true'
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 20
 
       - name: Set up JDK 17
+        if: steps.check.outputs.should_build == 'true'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -23,6 +70,8 @@ jobs:
           cache: gradle
 
       - name: Configure release signing (from GitHub Secrets if present)
+        if: steps.check.outputs.should_build == 'true'
+        id: signing
         run: |
           if [ -n "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" ]; then
             echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 --decode > app/release.jks
@@ -32,16 +81,20 @@ jobs:
           keyAlias=${{ secrets.ANDROID_KEY_ALIAS }}
           keyPassword=${{ secrets.ANDROID_KEY_PASSWORD }}
           EOF
+            echo "signed=true" >> "$GITHUB_OUTPUT"
           else
             echo "::warning::ANDROID_KEYSTORE_BASE64 secret is not set; nightly APK will be unsigned."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Run unit tests & build release APK
+        if: steps.check.outputs.should_build == 'true'
         run: |
           chmod +x gradlew
           ./gradlew :core:network:testDebugUnitTest :app:assembleRelease -Pkotlin.incremental=false --no-daemon --console=plain --max-workers=2
 
-      - name: Prepare nightly artifact & nightly.json metadata
+      - name: Prepare nightly artifact, verify signature & build nightly.json
+        if: steps.check.outputs.should_build == 'true'
         id: artifact
         run: |
           mkdir -p dist
@@ -50,39 +103,80 @@ jobs:
           APK_NAME="antigravity-nightly-${SHORT_SHA}.apk"
           APK_DST="dist/${APK_NAME}"
           cp "$APK_SRC" "$APK_DST"
+
+          if [ ! -s "$APK_DST" ]; then
+            echo "Built APK is missing or empty."
+            exit 1
+          fi
+
+          if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
+            APKSIGNER=$(ls -d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n 1)
+            if [ -n "$APKSIGNER" ]; then
+              "$APKSIGNER" verify --print-certs "$APK_DST"
+            fi
+          fi
+
           SHA=$(sha256sum "$APK_DST" | awk '{print $1}')
           BYTES=$(stat -c%s "$APK_DST")
           VERSION_CODE=$(grep -E "versionCode\s*=" app/build.gradle.kts | head -n 1 | grep -oE "[0-9]+")
           VERSION_NAME=$(grep -E "versionName\s*=" app/build.gradle.kts | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
           APK_URL="https://github.com/${{ github.repository }}/releases/download/nightly/${APK_NAME}"
+          CHANGES=$(git log -n 5 --pretty=format:"- %h %s")
 
-          cat <<EOF > dist/nightly.json
-          {
-            "tagName": "nightly",
-            "commitSha": "${GITHUB_SHA}",
-            "shortSha": "${SHORT_SHA}",
-            "versionCode": ${VERSION_CODE:-0},
-            "versionName": "${VERSION_NAME:-nightly}",
-            "sha256": "${SHA}",
-            "sizeBytes": ${BYTES},
-            "apkName": "${APK_NAME}",
-            "apkUrl": "${APK_URL}",
-            "builtAt": "$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
+          CHANGELOG="$CHANGES" APK_NAME="$APK_NAME" APK_URL="$APK_URL" SHA="$SHA" BYTES="$BYTES" VERSION_CODE="${VERSION_CODE:-0}" VERSION_NAME="${VERSION_NAME:-nightly}" SHORT_SHA="$SHORT_SHA" GITHUB_SHA="$GITHUB_SHA" python3 - <<'PY'
+          import json, os
+          from datetime import datetime, timezone
+          meta = {
+              "tagName": "nightly",
+              "commitSha": os.environ["GITHUB_SHA"],
+              "shortSha": os.environ["SHORT_SHA"],
+              "versionCode": int(os.environ["VERSION_CODE"]),
+              "versionName": os.environ["VERSION_NAME"],
+              "sha256": os.environ["SHA"],
+              "sizeBytes": int(os.environ["BYTES"]),
+              "apkName": os.environ["APK_NAME"],
+              "apkUrl": os.environ["APK_URL"],
+              "builtAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "changelog": os.environ["CHANGELOG"],
           }
-          EOF
+          with open("dist/nightly.json", "w", encoding="utf-8") as f:
+              json.dump(meta, f, indent=2)
+          PY
 
+          {
+            echo "changelog<<EOF"
+            echo "$CHANGES"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
           echo "apk_path=${APK_DST}" >> "$GITHUB_OUTPUT"
           echo "short_sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
           echo "sha256=${SHA}" >> "$GITHUB_OUTPUT"
 
+      - name: Prune stale nightly APK assets
+        if: steps.check.outputs.should_build == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ASSETS=$(gh release view nightly --repo "${{ github.repository }}" --json assets -q '.assets[].name' 2>/dev/null || true)
+          for asset in $ASSETS; do
+            if [[ "$asset" == antigravity-nightly-*.apk ]]; then
+              gh release delete-asset nightly "$asset" --repo "${{ github.repository }}" --yes || true
+            fi
+          done
+
       - name: Publish Nightly Pre-Release
+        if: steps.check.outputs.should_build == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: nightly
+          target_commitish: ${{ github.sha }}
           name: "Antigravity Nightly (${{ steps.artifact.outputs.short_sha }})"
           body: |
             Automated nightly build from `${GITHUB_SHA}` (`${{ steps.artifact.outputs.short_sha }}`).
-            SHA-256: `${{ steps.artifact.outputs.sha256 }}`
+            **SHA-256:** `${{ steps.artifact.outputs.sha256 }}`
+
+            ### Recent Changes
+            ${{ steps.artifact.outputs.changelog }}
           prerelease: true
           make_latest: false
           files: |
