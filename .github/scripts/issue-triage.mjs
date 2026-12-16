@@ -87,8 +87,8 @@ function keywordFallbackLabels(title, body) {
   if (/(theme|material|color|colour|splash|loading|icon)/.test(t)) labels.add('area:theme-ui');
   if (/(update|nightly|sha-256|sha256|install)/.test(t)) labels.add('area:updater');
   if (/(ram|oom|outofmemory|lag|slow|freeze|crash)/.test(t)) labels.add('area:performance');
-  if (/\bpixel\b/.test(t)) labels.add('device:pixel');
-  if (/(samsung|galaxy|sm-x200)/.test(t)) labels.add('device:samsung');
+  if (/(\bpixel\b|\btensor\b)/.test(t)) labels.add('device:pixel');
+  if (/(samsung|galaxy|one\s*ui|\bsm-[a-z0-9]+)/.test(t)) labels.add('device:samsung');
   return [...labels];
 }
 
@@ -206,11 +206,14 @@ async function main() {
   }
 
   const knownIssues = fs.existsSync('KNOWN-ISSUES.md') ? fs.readFileSync('KNOWN-ISSUES.md', 'utf8') : '';
-  const recentIssues = await gh('/issues?state=all&per_page=15&sort=updated');
+  const recentIssues = await gh('/issues?state=all&per_page=50&sort=updated');
   const recentSummary = recentIssues
     .filter((i) => !i.pull_request && String(i.number) !== String(issueNumber))
-    .slice(0, 12)
-    .map((i) => `#${i.number} [${i.state}] ${i.title}`)
+    .slice(0, 30)
+    .map((i) => {
+      const snippet = (i.body || '').replace(/\s+/g, ' ').trim().slice(0, 100);
+      return `#${i.number} [${i.state}] ${i.title}${snippet ? ` — ${snippet}` : ''}`;
+    })
     .join('\n');
 
   let latestRelease = 'unknown';
@@ -265,11 +268,18 @@ ${comments.slice(-5).map((c) => `@${c.user?.login}: ${(c.body || '').slice(0, 10
     },
     is_pixel: {
       type: 'noul',
-      instructions: 'Does this issue mention a Google Pixel device?',
+      instructions:
+        'Does this issue mention any Google Pixel device (such as a Pixel phone, Pixel Tablet, Pixel Fold, or Tensor device)?',
     },
     is_samsung: {
       type: 'noul',
-      instructions: 'Does this issue mention a Samsung Galaxy / SM-X200 device?',
+      instructions:
+        'Does this issue mention any Samsung device (such as a Samsung Galaxy phone, Galaxy Tab, Z Fold/Flip, SM-* model, or One UI)?',
+    },
+    is_arm64_qemu_candidate: {
+      type: 'noul',
+      instructions:
+        'Does this issue describe an illegal instruction (SIGILL) or immediate backend startup crash on an older ARMv8.0 device?',
     },
     needs_more_info: {
       type: 'noul',
@@ -317,6 +327,7 @@ ${comments.slice(-5).map((c) => `@${c.user?.login}: ${(c.body || '').slice(0, 10
 - area: ${decisionArea}
 - is_pixel: ${decisionAnswers.is_pixel?.noul ?? 'n/a'}
 - is_samsung: ${decisionAnswers.is_samsung?.noul ?? 'n/a'}
+- is_arm64_qemu_candidate: ${decisionAnswers.is_arm64_qemu_candidate?.noul ?? 'n/a'}
 - needs_more_info: ${decisionAnswers.needs_more_info?.noul ?? 'n/a'}`
     : 'Gemini Decision 2 unavailable; classify directly.';
 
