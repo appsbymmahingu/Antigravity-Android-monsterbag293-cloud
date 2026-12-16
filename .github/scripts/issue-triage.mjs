@@ -283,6 +283,9 @@ Return JSON with:
   if (chosenLabels.size > 0) {
     await gh(`/issues/${issueNumber}/labels`, 'POST', { labels: [...chosenLabels] });
   }
+  if (currentLabels.has('needs review')) {
+    await gh(`/issues/${issueNumber}/labels/${encodeURIComponent('needs review')}`, 'DELETE').catch(() => {});
+  }
   if (hasLogs && currentLabels.has('needs-info')) {
     await gh(`/issues/${issueNumber}/labels/needs-info`, 'DELETE').catch(() => {});
   }
